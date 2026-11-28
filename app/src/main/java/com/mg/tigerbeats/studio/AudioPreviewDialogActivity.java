@@ -1,14 +1,16 @@
 package com.mg.tigerbeats.studio;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
@@ -19,6 +21,8 @@ import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import androidx.core.content.ContextCompat;
+import org.json.JSONObject;
 
 /**
  * File-Manager Audio Opening Activity (Section 10):
@@ -29,7 +33,10 @@ import android.widget.TextView;
  */
 public class AudioPreviewDialogActivity extends Activity {
     private boolean keepBackgroundPlay = true;
-    private boolean isPlayingState = true;
+    private Button playPauseButton;
+    private final BroadcastReceiver playbackReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) { syncPlaybackButton(); }
+    };
     private Uri audioUri;
     private String resolvedTitle = "Audio Track";
     private String resolvedArtist = "Local Audio";
@@ -45,6 +52,7 @@ public class AudioPreviewDialogActivity extends Activity {
         }
 
         audioUri = extractIncomingAudioUri(getIntent());
+        if (savedInstanceState != null) keepBackgroundPlay = savedInstanceState.getBoolean("background", true);
         Bitmap embeddedArt = resolveAudioMetadataViaContentResolver(audioUri);
 
         LinearLayout root = new LinearLayout(this);
@@ -88,12 +96,12 @@ public class AudioPreviewDialogActivity extends Activity {
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         btnRow.setPadding(0, 28, 0, 0);
 
-        Button btnPlayPause = new Button(this);
-        btnPlayPause.setText("❚❚ Pause");
-        btnRow.addView(btnPlayPause);
+        playPauseButton = new Button(this);
+        playPauseButton.setText("▶ Play");
+        btnRow.addView(playPauseButton);
 
         Button btnBgToggle = new Button(this);
-        btnBgToggle.setText("Background: ON");
+        btnBgToggle.setText(keepBackgroundPlay ? "Background: ON" : "Background: OFF");
         btnRow.addView(btnBgToggle);
 
         Button btnOpenDaw = new Button(this);
@@ -103,19 +111,19 @@ public class AudioPreviewDialogActivity extends Activity {
         root.addView(btnRow);
         setContentView(root);
 
-        if (audioUri != null) {
-            startPlaybackServiceWithUri(audioUri, resolvedTitle, resolvedArtist);
+        if (ArmacoPlaybackService.isLocalAudioUri(audioUri)) {
+            if (savedInstanceState == null) startPlayback();
         } else {
             titleView.setText("Unsupported or missing audio URI");
-            btnPlayPause.setEnabled(false);
+            playPauseButton.setEnabled(false);
+            btnOpenDaw.setEnabled(false);
         }
 
-        btnPlayPause.setOnClickListener(v -> {
-            isPlayingState = !isPlayingState;
-            btnPlayPause.setText(isPlayingState ? "❚❚ Pause" : "▶ Play");
-            Intent toggle = new Intent(this, ArmacoPlaybackService.class);
-            toggle.setAction(ArmacoPlaybackService.ACTION_TOGGLE_PLAY);
-            startServiceSafely(toggle);
+        playPauseButton.setOnClickListener(v -> {
+            JSONObject state = ArmacoPlaybackService.playbackSnapshot();
+            if (ownsTrack(state)) {
+                startService(new Intent(this, ArmacoPlaybackService.class).setAction(ArmacoPlaybackService.ACTION_TOGGLE_PLAY));
+            } else startPlayback();
         });
 
         btnBgToggle.setOnClickListener(v -> {
@@ -199,34 +207,49 @@ public class AudioPreviewDialogActivity extends Activity {
         return null;
     }
 
-    private void startPlaybackServiceWithUri(Uri uri, String title, String artist) {
-        Intent svc = new Intent(this, ArmacoPlaybackService.class);
-        svc.setAction(ArmacoPlaybackService.ACTION_PLAY_URI);
-        svc.setData(uri);
-        svc.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        svc.putExtra("title", title);
-        svc.putExtra("artist", artist);
-        startServiceSafely(svc);
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putBoolean("background", keepBackgroundPlay);
+        super.onSaveInstanceState(state);
     }
 
-    private void startServiceSafely(Intent svc) {
+    @Override protected void onStart() {
+        super.onStart();
+        ContextCompat.registerReceiver(this, playbackReceiver, new IntentFilter(ArmacoPlaybackService.ACTION_STATE),
+                ContextCompat.RECEIVER_NOT_EXPORTED);
+        syncPlaybackButton();
+    }
+
+    @Override protected void onStop() {
+        unregisterReceiver(playbackReceiver);
+        super.onStop();
+    }
+
+    private boolean ownsTrack(JSONObject state) {
+        if (state == null || audioUri == null || !audioUri.toString().equals(state.optString("uri"))) return false;
+        String status = state.optString("state");
+        return !"error".equals(status) && !"stopped".equals(status);
+    }
+
+    private void syncPlaybackButton() {
+        JSONObject state = ArmacoPlaybackService.playbackSnapshot();
+        boolean playing = ownsTrack(state)
+                && ("playing".equals(state.optString("state")) || "loading".equals(state.optString("state")));
+        playPauseButton.setText(playing ? "❚❚ Pause" : "▶ Play");
+    }
+
+    private void startPlayback() {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(svc);
-            } else {
-                startService(svc);
-            }
-        } catch (Exception ignored) {
-            try { startService(svc); } catch (Exception ignored2) {}
+            ArmacoPlaybackService.openTrack(this, audioUri, resolvedTitle, resolvedArtist, null, Float.NaN);
+        } catch (RuntimeException e) {
+            android.widget.Toast.makeText(this, "Could not open this local track.", android.widget.Toast.LENGTH_SHORT).show();
         }
     }
 
-    @Override
-    protected void onDestroy() {
-        if (!keepBackgroundPlay) {
-            Intent stopSvc = new Intent(this, ArmacoPlaybackService.class);
-            stopSvc.setAction(ArmacoPlaybackService.ACTION_STOP_CLEAR);
-            try { startService(stopSvc); } catch (Exception ignored) {}
+    @Override protected void onDestroy() {
+        if (!keepBackgroundPlay && isFinishing() && ownsTrack(ArmacoPlaybackService.playbackSnapshot())) {
+            Intent stop = new Intent(this, ArmacoPlaybackService.class).setAction(ArmacoPlaybackService.ACTION_STOP_CLEAR)
+                    .putExtra("expected_uri", audioUri.toString());
+            try { startService(stop); } catch (RuntimeException ignored) { }
         }
         super.onDestroy();
     }
