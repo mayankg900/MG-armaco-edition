@@ -7,7 +7,6 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.os.Build;
 import android.widget.RemoteViews;
 
 /**
@@ -96,14 +95,8 @@ public class TigerBeatsStudioWidgetProvider extends AppWidgetProvider {
     private static PendingIntent buildServicePendingIntent(Context context, String action, int requestCode) {
         Intent svc = new Intent(context, ArmacoPlaybackService.class);
         svc.setAction(action);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            return PendingIntent.getForegroundService(
-                    context, requestCode, svc, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-            );
-        } else {
-            return PendingIntent.getService(
-                    context, requestCode, svc, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-            );
-        }
+        return PendingIntent.getService(
+                context, requestCode, svc, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
     }
 }

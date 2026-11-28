@@ -16,13 +16,12 @@ import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
-import android.media.MediaPlayer;
-import android.media.PlaybackParams;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
@@ -36,6 +35,7 @@ import android.app.PictureInPictureParams;
 import android.content.res.Configuration;
 import android.util.Rational;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.webkit.WebViewAssetLoader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -52,10 +52,15 @@ import org.json.JSONObject;
 public class MainActivity extends AppCompatActivity {
     private WebView webView;
     private WebViewAssetLoader assetLoader;
-    private MediaPlayer devicePlayer;
+    private boolean playbackPageReady;
+    private final BroadcastReceiver playbackReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) { syncPlaybackPage(); }
+    };
     private final ExecutorService bgExecutor = Executors.newCachedThreadPool();
     private android.webkit.ValueCallback<Uri[]> filePathCallback;
     private static final int REQUEST_FILE_CHOOSER = 102;
+    private static final int REQUEST_PLAYBACK_FILE = 103;
+    private static final String STUDIO_PAGE = "https://appassets.androidplatform.net/assets/index.html";
 
     private final BroadcastReceiver conversionReceiver = new BroadcastReceiver() {
         @Override
@@ -98,6 +103,11 @@ public class MainActivity extends AppCompatActivity {
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                playbackPageReady = false;
+            }
+
+            @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 WebResourceResponse proxyResp = CorsRangeWebViewInterceptor.handleProxyRequest(request);
                 if (proxyResp != null) return proxyResp;
@@ -109,7 +119,11 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                handleIncomingAudioIntent(getIntent());
+                if (STUDIO_PAGE.equals(url)) {
+                    playbackPageReady = true;
+                    syncPlaybackPage();
+                    handleIncomingAudioIntent(getIntent());
+                }
             }
         });
         webView.setWebChromeClient(new WebChromeClient() {
@@ -151,7 +165,7 @@ public class MainActivity extends AppCompatActivity {
             registerReceiver(conversionReceiver, filter);
         }
 
-        webView.loadUrl("https://appassets.androidplatform.net/assets/index.html");
+        webView.loadUrl(STUDIO_PAGE);
     }
 
     @Override
@@ -177,24 +191,59 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        ContextCompat.registerReceiver(this, playbackReceiver, new IntentFilter(ArmacoPlaybackService.ACTION_STATE),
+                ContextCompat.RECEIVER_NOT_EXPORTED);
+        syncPlaybackPage();
+    }
+
+    @Override
+    protected void onStop() {
+        unregisterReceiver(playbackReceiver);
+        super.onStop();
+    }
+
+    private void syncPlaybackPage() {
+        JSONObject state = ArmacoPlaybackService.playbackSnapshot();
+        if (!playbackPageReady || webView == null || state == null) return;
+        webView.evaluateJavascript("if(window.onNativeDevicePlaybackUpdate){window.onNativeDevicePlaybackUpdate("
+                + state + "," + SystemClock.elapsedRealtime() + ");}", null);
+    }
+
+    @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQUEST_FILE_CHOOSER) {
-            if (filePathCallback != null) {
-                Uri[] results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
-                filePathCallback.onReceiveValue(results);
-                filePathCallback = null;
-            }
+        if (requestCode == REQUEST_FILE_CHOOSER && filePathCallback != null) {
+            filePathCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+            filePathCallback = null;
+        } else if (requestCode == REQUEST_PLAYBACK_FILE && resultCode == RESULT_OK && data != null) {
+            Uri uri = data.getData();
+            if (!ArmacoPlaybackService.isLocalAudioUri(uri) || !playbackPageReady) return;
+            try {
+                getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (SecurityException ignored) { /* Some providers only grant temporary access. */ }
+            sendAudioUriToPage(uri, "onNativePlaybackFilePicked", displayName(uri));
         }
+    }
+
+    private String displayName(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri,
+                new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && cursor.getString(0) != null) return cursor.getString(0);
+        } catch (RuntimeException ignored) { /* A provider may not supply metadata. */ }
+        return uri.getLastPathSegment() != null ? uri.getLastPathSegment() : "Local audio";
+    }
+
+    private void sendAudioUriToPage(Uri uri, String callback, String title) {
+        webView.evaluateJavascript("if(window." + callback + "){window." + callback + "("
+                + JSONObject.quote(uri.toString()) + "," + JSONObject.quote(title) + ");}", null);
     }
 
     @Override
     protected void onDestroy() {
+        playbackPageReady = false;
         try { unregisterReceiver(conversionReceiver); } catch (Exception ignored) {}
-        if (devicePlayer != null) {
-            try { devicePlayer.release(); } catch (Exception ignored) {}
-            devicePlayer = null;
-        }
         super.onDestroy();
     }
 
@@ -206,12 +255,20 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void handleIncomingAudioIntent(Intent intent) {
-        if (intent == null || intent.getData() == null) return;
-        Uri data = intent.getData();
-        String name = data.getLastPathSegment() != null ? data.getLastPathSegment() : "External Audio";
-        String js = "if(window.__handleExternalAudioViewIntent){window.__handleExternalAudioViewIntent("
-                + JSONObject.quote(name) + ", 'audio/*');}";
-        webView.evaluateJavascript(js, null);
+        if (!playbackPageReady || intent == null || !intent.getBooleanExtra("open_in_studio_daw", false)) return;
+        Uri uri = intent.getData();
+        if (!ArmacoPlaybackService.isLocalAudioUri(uri)) return;
+        intent.removeExtra("open_in_studio_daw");
+        sendAudioUriToPage(uri, "openExternalAudioInStudio", displayName(uri));
+    }
+
+    private boolean sendPlaybackCommand(Intent intent) {
+        try {
+            startService(intent.setClass(this, ArmacoPlaybackService.class));
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     public class AndroidDawBridge {
@@ -324,54 +381,65 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
-        public boolean playDeviceSong(String uriStr, String title, String artist, String queueJson) {
-            return playDeviceSong(uriStr, title, artist);
-        }
-
-        @JavascriptInterface
-        public boolean playDeviceSong(String uriStr, String title, String artist) {
+        public int playDeviceSong(String uriStr, String title, String artist, String queueJson, float speed) {
+            if (uriStr == null) return 0;
+            Uri uri = Uri.parse(uriStr);
+            if (!ArmacoPlaybackService.isLocalAudioUri(uri)) return 0;
             try {
-                if (devicePlayer != null) {
-                    devicePlayer.release();
-                }
-                devicePlayer = new MediaPlayer();
-                devicePlayer.setDataSource(MainActivity.this, Uri.parse(uriStr));
-                devicePlayer.prepare();
-                devicePlayer.start();
-                updateMediaNotification(title, artist, true);
-                return true;
-            } catch (Exception e) { return false; }
+                return ArmacoPlaybackService.openTrack(MainActivity.this, uri, title, artist, queueJson, speed);
+            } catch (RuntimeException e) {
+                return 0;
+            }
         }
 
         @JavascriptInterface
         public boolean toggleDeviceSongPlayback() {
-            if (devicePlayer == null) return false;
-            if (devicePlayer.isPlaying()) devicePlayer.pause();
-            else devicePlayer.start();
-            return devicePlayer.isPlaying();
+            return sendPlaybackCommand(new Intent(ArmacoPlaybackService.ACTION_TOGGLE_PLAY));
         }
 
         @JavascriptInterface
-        public void seekDeviceSong(double seconds) {
-            if (devicePlayer != null) {
-                devicePlayer.seekTo((int) Math.round(seconds * 1000));
-            }
+        public void pauseDeviceSongPlayback() {
+            sendPlaybackCommand(new Intent(ArmacoPlaybackService.ACTION_PAUSE));
+        }
+
+        @JavascriptInterface
+        public void skipDeviceSong(int direction) {
+            sendPlaybackCommand(new Intent(direction < 0 ? ArmacoPlaybackService.ACTION_PREV : ArmacoPlaybackService.ACTION_NEXT));
+        }
+
+        @JavascriptInterface
+        public void seekDeviceSong(int positionMs) {
+            sendPlaybackCommand(new Intent(ArmacoPlaybackService.ACTION_SEEK).putExtra("position_ms", positionMs));
         }
 
         @JavascriptInterface
         public void setDeviceSongPlaybackRate(float speed) {
-            if (devicePlayer != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                try {
-                    PlaybackParams params = devicePlayer.getPlaybackParams();
-                    params.setSpeed(speed);
-                    devicePlayer.setPlaybackParams(params);
-                } catch (Exception ignored) {}
-            }
+            sendPlaybackCommand(new Intent(ArmacoPlaybackService.ACTION_RATE).putExtra("speed", speed));
         }
 
         @JavascriptInterface
-        public void updatePlaybackNotification(String title, String artist, boolean playing) {
-            updateMediaNotification(title, artist, playing);
+        public boolean setListeningProfile(String profile, int requestId) {
+            return sendPlaybackCommand(new Intent(ArmacoPlaybackService.ACTION_PROFILE)
+                    .putExtra("profile", profile).putExtra("request_id", requestId));
+        }
+
+        @JavascriptInterface
+        public boolean isLowRamAudioDevice() {
+            android.app.ActivityManager manager = getSystemService(android.app.ActivityManager.class);
+            return manager != null && manager.isLowRamDevice();
+        }
+
+        @JavascriptInterface
+        public void openPlaybackFilePicker() {
+            runOnUiThread(() -> {
+                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("audio/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                try {
+                    startActivityForResult(pick, REQUEST_PLAYBACK_FILE);
+                } catch (android.content.ActivityNotFoundException e) {
+                    android.widget.Toast.makeText(MainActivity.this, "No audio file picker is available.", android.widget.Toast.LENGTH_SHORT).show();
+                }
+            });
         }
 
         @JavascriptInterface
@@ -521,25 +589,9 @@ public class MainActivity extends AppCompatActivity {
         public void setHardwareDolbyProfile(boolean enabled) {}
 
         @JavascriptInterface
-        public void updateMediaNotification(String title, String artist, boolean isPlaying) {
-            Intent svc = new Intent(MainActivity.this, ArmacoPlaybackService.class);
-            svc.putExtra("title", title);
-            svc.putExtra("artist", artist);
-            startService(svc);
-        }
-
-        @JavascriptInterface
-        public void stopDeviceSongPlayback() {
-            if (devicePlayer != null) {
-                try {
-                    if (devicePlayer.isPlaying()) devicePlayer.stop();
-                    devicePlayer.release();
-                } catch (Exception ignored) {}
-                devicePlayer = null;
-            }
-            Intent svc = new Intent(MainActivity.this, ArmacoPlaybackService.class);
-            svc.setAction(ArmacoPlaybackService.ACTION_STOP_CLEAR);
-            startService(svc);
+        public boolean stopDeviceSongPlayback(String expectedUri, int expectedRequestId) {
+            return sendPlaybackCommand(new Intent(ArmacoPlaybackService.ACTION_STOP_CLEAR)
+                    .putExtra("expected_uri", expectedUri).putExtra("expected_request_id", expectedRequestId));
         }
 
         @JavascriptInterface
