@@ -1,8 +1,9 @@
 import {valid} from "../presets/model.js";
+import {build} from '../audio/graph.js';
 let session;
 const idle={active:false};
 function state(){return session?{active:true,tab:session.tab,site:session.site,context:session.ctx.state,bypass:session.bypass,...details()}:idle}
-function details(){return {}}
+function details(){return {params:session.params,note:session.note}}
 async function stop(){
  const s=session;session=null;
  if(s){s.stream.getTracks().forEach(t=>t.stop());await s.ctx.close()}
@@ -19,12 +20,15 @@ async function dispatch(m){
    session={stream,ctx,tab:m.tab,site:m.site,bypass:false};
    stream.getAudioTracks()[0].onended=()=>chrome.runtime.sendMessage({target:'worker',cmd:'ended',tab:m.tab});
    session.source=ctx.createMediaStreamSource(stream);
-   session.bass=ctx.createBiquadFilter();session.bass.type="lowshelf";session.bass.frequency.value=100;session.source.connect(session.bass).connect(ctx.destination);
+   session.graph=await build(ctx,session.source);session.params=valid(m.params);session.graph.apply(session.params);
    await ctx.resume();return state();
   }catch(e){await stop();stream.getTracks().forEach(t=>t.stop());throw e}
  }
  if(!session)throw Error('Start FX from the toolbar first.');
- if(m.cmd==='apply')session.bass.gain.setTargetAtTime(valid(m.params).bass,session.ctx.currentTime,.02);
+ if(m.cmd==='apply')session.params=valid(m.params);
+ if(m.cmd==='bypass')session.bypass=!session.bypass;
+ if(m.cmd==='apply'||m.cmd==='bypass')session.graph.apply(session.params,session.bypass);
+ if(m.cmd==='meters')return session.graph.meters();
  if(m.cmd==='resume')await session.ctx.resume();
  return state()
 }
