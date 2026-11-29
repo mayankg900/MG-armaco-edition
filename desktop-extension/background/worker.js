@@ -1,3 +1,8 @@
+import {sourceRate} from './rate.js';
+async function rate(tab,value){
+ try{return (await chrome.scripting.executeScript({target:{tabId:tab},func:sourceRate,args:[value]}))[0]?.result}
+ catch{return false}
+}
 const hostUrl=chrome.runtime.getURL('offscreen/index.html');
 const exists=async()=>(await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT'],documentUrls:[hostUrl]})).length>0;
 async function host(cmd,args={}){
@@ -12,6 +17,7 @@ async function handle(m){
  const open=await exists();
  const s=open?await host('status'):{active:false};
  if(m.cmd==='status')return s;
+ if(m.cmd==='meters')return s.active?host('meters'):null;
  if(m.cmd==='start'){
   if(s.active)throw Error('Stop the current session first.');
   if((await chrome.storage.local.get('disabled')).disabled)throw Error('Enable FX in the studio first.');
@@ -19,15 +25,21 @@ async function handle(m){
   if(!/^https?:\/\//.test(tab?.url||'')||tab.id!==m.tab)throw Error('Open the toolbar on an HTTP or HTTPS media tab.');
   const id=await chrome.tabCapture.getMediaStreamId({targetTabId:tab.id});
   if(!open)await chrome.offscreen.createDocument({url:hostUrl,reasons:['USER_MEDIA','BLOBS'],justification:'Play locally processed tab audio and export only explicit recordings.'});
-  try{const started=await host('start',{tab:tab.id,id,site:new URL(tab.url).hostname});await badge(started);return started}
+  try{const started=await host('start',{tab:tab.id,id,site:new URL(tab.url).hostname,params:m.params});if(started.params.speed!==1&&!await rate(tab.id,started.params.speed))started.note='Speed unavailable for this player.';await badge(started);return started}
   catch(e){if(!open)await chrome.offscreen.closeDocument();throw e}
  }
  if(m.cmd==='ended'&&m.tab!==s.tab)return s;
  if(['ended','stop'].includes(m.cmd)){
-  if(open)await host('stop');await badge({});return {active:false};
+  if(s.active)await rate(s.tab,1);
+  if(open){const stopped=await host('stop');if(!stopped.exportUrl)await chrome.offscreen.closeDocument();}await badge({});return {active:false};
  }
  if(!open)throw Error('Start FX first.');
- const result=await host(m.cmd,m);await badge(result);return result
+ const result=await host(m.cmd,m);if(result.active&&['apply','bypass'].includes(m.cmd)){
+ const next=result.bypass?1:result.params.speed;
+ if((next!==(s.bypass?1:s.params.speed)||m.cmd==='bypass')&&!await rate(s.tab,next))result.note='Speed unavailable for this player.';
+ }
+ if(m.cmd==='discard'&&!result.active)await chrome.offscreen.closeDocument();
+ await badge(result);return result
 }
 let queue=Promise.resolve();
 function run(m){const p=queue.then(()=>handle(m));queue=p.catch(()=>{});return p}
