@@ -1,9 +1,27 @@
 {
- "manifest_version":3,"name":"TigerBeats FX · ARMaco MG Edition","version":"1.0.0","minimum_chrome_version":"116",
- "description":"Local tab audio effects, studio meters and optional recording.",
- "permissions":["activeTab","tabCapture","offscreen","storage","scripting"],
- "action":{"default_popup":"popup/index.html","default_title":"TigerBeats FX"},
- "background":{"service_worker":"background/worker.js","type":"module"},
- "options_page":"studio/index.html",
- "commands":{"toggle-bypass":{"suggested_key":{"default":"Alt+Shift+B"},"description":"Bypass or restore active effects"},"_execute_action":{"suggested_key":{"default":"Alt+Shift+F"}}}
+  "manifest_version": 3,
+  "name": "TigerBeats FX · ARMaco MG Edition",
+  "version": "1.0.0",
+  "minimum_chrome_version": "116",
+  "description": "Local tab audio effects, studio meters and optional recording.",
+  "permissions": [
+    "activeTab",
+    "tabCapture",
+    "offscreen",
+    "storage",
+    "scripting"
+  ],
+  "action": {
+    "default_popup": "popup/index.html",
+    "default_title": "TigerBeats FX"
+  },
+  "background": { "service_worker": "background/worker.js", "type": "module" },
+  "options_page": "studio/index.html",
+  "commands": {
+    "toggle-bypass": {
+      "suggested_key": { "default": "Alt+Shift+Y" },
+      "description": "Bypass or restore active effects"
+    },
+    "_execute_action": { "suggested_key": { "default": "Alt+Shift+F" } }
+  }
 }
