@@ -256,3 +256,12 @@ a {
     display: none;
   }
 }
+/* Give Chrome an intrinsic popup width before the first viewport measurement. */
+html:has(body.popup){width:365px}
+body.popup{width:100%;max-width:none}
+.popup #quick button{min-width:0}
+.popup main{padding:12px}
+.popup section,.popup details{margin:6px 0;padding:10px}
+.popup .hero{padding:12px}
+.popup .knob{min-height:26px}
+.popup footer{margin-top:6px}
