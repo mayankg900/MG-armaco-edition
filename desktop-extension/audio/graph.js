@@ -31,6 +31,13 @@ export async function build(ctx, source) {
       Math.max(-0.96, Math.min(0.96, i / 4096 - 1)),
     ),
   });
+  const limiter = new DynamicsCompressorNode(ctx, {
+    threshold: -2,
+    ratio: 20,
+    knee: 0,
+    attack: 0.001,
+    release: 0.07,
+  });
   const chain = (...nodes) => nodes.reduce((a, b) => a.connect(b));
   chain(
     source,
@@ -48,6 +55,7 @@ export async function build(ctx, source) {
     out,
     wet,
     mix,
+    limiter,
     limit,
     ctx.destination,
   );

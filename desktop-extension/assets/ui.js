@@ -181,7 +181,9 @@ function display() {
       : s.exportUrl
         ? "Take ready to save"
         : "Recorder idle";
-    $("discard").disabled = $("save").disabled = !s.exportUrl;
+    $("discard").disabled = $("save").hidden = !s.exportUrl;
+    if (s.exportUrl) $("save").href = s.exportUrl;
+    else $("save").removeAttribute("href");
     $("mic").disabled = !s.active;
     $("mic").textContent = s.mic ? "Disconnect mic" : "Mix microphone";
     $("micgain").disabled = $("monitor").disabled = !s.mic;
@@ -337,17 +339,6 @@ on("finish", async () => {
 on("discard", async () => {
   s = await rpc("discard");
   display();
-});
-on("save", async () => {
-  const h = await window.showSaveFilePicker({
-    suggestedName: "TigerBeats-take.webm",
-    types: [{ description: "WebM audio", accept: { "audio/webm": [".webm"] } }],
-  });
-  const blob = await (await fetch(s.exportUrl)).blob();
-  const file = await h.createWritable();
-  await file.write(blob);
-  await file.close();
-  note("Take saved locally.");
 });
 on("mic", async () => {
   if (!s.mic) {

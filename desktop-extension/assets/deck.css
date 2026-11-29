@@ -216,3 +216,17 @@ summary {
 #status {
   overflow-wrap: anywhere;
 }
+a {
+  color: var(--accent);
+  font-weight: 650;
+}
+[hidden] {
+  display: none !important;
+}
+.studio #quick {
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+}
+.studio #rack section > button {
+  margin-bottom: 8px;
+  font-size: 12px;
+}
