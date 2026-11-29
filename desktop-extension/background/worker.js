@@ -17,6 +17,7 @@ async function handle(m){
  const open=await exists();
  const s=open?await host('status'):{active:false};
  if(m.cmd==='status')return s;
+ if(m.cmd==='refresh'){await badge(s);return s}
  if(m.cmd==='meters')return s.active?host('meters'):null;
  if(m.cmd==='start'){
   if(s.active)throw Error('Stop the current session first.');
