@@ -74,6 +74,7 @@ async function handle(m) {
         site: new URL(tab.url).hostname,
         params: m.params,
       });
+      await chrome.storage.session.set({ sourceTab: tab.id });
       if (
         effective(started.params).speed !== 1 &&
         !(await rate(tab.id, effective(started.params).speed))
@@ -86,6 +87,26 @@ async function handle(m) {
       throw e;
     }
   }
+  if (m.cmd === "capture-ended") {
+    if (!s.active) {
+      const { sourceTab } = await chrome.storage.session.get("sourceTab");
+      if (sourceTab === m.tab) {
+        await rate(sourceTab, 1);
+        await chrome.storage.session.remove("sourceTab");
+      }
+      await badge(s);
+      return s;
+    }
+    if (m.tab !== s.tab) return s;
+    const tabs = await chrome.tabCapture.getCapturedTabs();
+    if (
+      tabs.some(
+        (t) => t.tabId === s.tab && ["active", "pending"].includes(t.status),
+      )
+    )
+      return s;
+    m = { ...m, cmd: "ended" };
+  }
   if (m.cmd === "ended" && m.tab !== s.tab) return s;
   if (["ended", "stop"].includes(m.cmd)) {
     if (s.active) await rate(s.tab, 1);
@@ -93,9 +114,11 @@ async function handle(m) {
       const stopped = await host("stop");
       if (!stopped.exportUrl) await chrome.offscreen.closeDocument();
     }
+    await chrome.storage.session.remove("sourceTab");
     await badge({});
     return { active: false };
   }
+  if (!open && m.cmd === "bypass") return s;
   if (!open) throw Error("Start FX first.");
   const result = await host(m.cmd, m);
   if (result.active && ["apply", "bypass"].includes(m.cmd)) {
@@ -132,4 +155,9 @@ chrome.tabs.onUpdated.addListener((tab, change) => {
 });
 chrome.commands.onCommand.addListener((cmd) => {
   if (cmd === "toggle-bypass") run({ cmd: "bypass" });
+});
+// Chrome can terminate capture independently of the document's track events.
+chrome.tabCapture.onStatusChanged.addListener(({ tabId, status }) => {
+  if (status === "stopped" || status === "error")
+    run({ cmd: "capture-ended", tab: tabId });
 });

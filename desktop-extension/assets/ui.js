@@ -195,7 +195,6 @@ function display() {
     $("monitor").checked = !!s.monitor;
     $("profile").disabled = !s.active;
   }
-  values();
 }
 on("power", async () => {
   if (busy) return;
@@ -439,6 +438,7 @@ try {
   s = await rpc("status");
   if (s.params) p = valid(s.params);
   library();
+  values();
   display();
   poll();
 } catch (e) {
