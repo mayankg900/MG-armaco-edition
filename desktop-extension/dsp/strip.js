@@ -57,3 +57,31 @@ class Strip extends AudioWorkletProcessor {
   }
 }
 registerProcessor("armaco-strip", Strip);
+
+// Stereo-linked sample limiter. Immediate attack, exponential recovery, unity
+// gain below the ceiling; no automatic makeup and no added lookahead delay.
+class Ceiling extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.gain = 1;
+    this.recovery = 1 - Math.exp(-1 / (0.07 * sampleRate));
+  }
+  process(inputs, outputs) {
+    const src = inputs[0],
+      out = outputs[0];
+    for (let i = 0; i < out[0].length; i++) {
+      const l = src[0]?.[i] || 0,
+        r = src[1]?.[i] ?? l,
+        peak = Math.max(Math.abs(l), Math.abs(r));
+      const target = peak > 0.96 ? 0.96 / peak : 1;
+      this.gain =
+        target < this.gain
+          ? target
+          : this.gain + (target - this.gain) * this.recovery;
+      out[0][i] = l * this.gain;
+      out[1][i] = r * this.gain;
+    }
+    return true;
+  }
+}
+registerProcessor("armaco-ceiling", Ceiling);

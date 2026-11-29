@@ -43,8 +43,8 @@ export function desk(s) {
     if (rec && rec.state !== "inactive") {
       total = elapsed();
       rec.stop();
-      await finishPromise;
     }
+    if (rec) await finishPromise;
   };
   return {
     status: () => ({

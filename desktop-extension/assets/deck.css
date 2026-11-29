@@ -230,3 +230,29 @@ a {
   margin-bottom: 8px;
   font-size: 12px;
 }
+@media (min-width: 820px) {
+  .studio main {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .studio main > header,
+  .studio .hero,
+  .studio #guide,
+  .studio #msg,
+  .studio .rack,
+  .studio footer {
+    grid-column: 1/-1;
+  }
+  .studio main > section,
+  .studio main > details,
+  .studio .rack section {
+    margin: 0;
+  }
+  .studio .rack {
+    gap: 12px;
+  }
+  .studio main > #msg:empty {
+    display: none;
+  }
+}

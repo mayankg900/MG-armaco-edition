@@ -2,8 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 globalThis.AudioWorkletProcessor = class {};
 globalThis.sampleRate = 48000;
-let Strip;
-globalThis.registerProcessor = (_, proc) => (Strip = proc);
+let Strip, Ceiling;
+globalThis.registerProcessor = (name, proc) => {
+  if (name === "armaco-strip") Strip = proc;
+  else Ceiling = proc;
+};
 await import("../dsp/strip.js");
 function render(pitch, width = 1) {
   const fx = new Strip(),
@@ -54,4 +57,16 @@ test("up and down transpositions shift dominant tone while keeping block duratio
     assert.ok(Math.abs(freq - 440 * 2 ** (st / 12)) < 16, "measured " + freq);
     assert.ok(best > 30000);
   }
+});
+test("sample limiter preserves a quiet signal and links both channels on overload", () => {
+  const fx = new Ceiling(),
+    out = [new Float32Array(3), new Float32Array(3)];
+  fx.process(
+    [[Float32Array.of(0.125, 2, 0.125), Float32Array.of(0.25, 1, 0.25)]],
+    [out],
+  );
+  assert.equal(out[0][0], 0.125);
+  assert.ok(Math.abs(out[0][1] - 0.96) < 1e-6);
+  assert.ok(Math.abs(out[1][1] - 0.48) < 1e-6);
+  assert.ok(out[0][2] < 0.125);
 });

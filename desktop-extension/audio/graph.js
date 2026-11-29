@@ -26,39 +26,21 @@ export async function build(ctx, source) {
     dry = gain(0),
     mix = gain(),
     makeup = gain();
+  const compressed = gain(0),
+    uncompressed = gain(1);
+  strip.connect(comp).connect(compressed).connect(makeup);
+  strip.connect(uncompressed).connect(makeup);
   const limit = new WaveShaperNode(ctx, {
     curve: Float32Array.from({ length: 8193 }, (_, i) =>
       Math.max(-0.96, Math.min(0.96, i / 4096 - 1)),
     ),
   });
-  const limiter = new DynamicsCompressorNode(ctx, {
-    threshold: -2,
-    ratio: 20,
-    knee: 0,
-    attack: 0.001,
-    release: 0.07,
+  const limiter = new AudioWorkletNode(ctx, "armaco-ceiling", {
+    outputChannelCount: [2],
   });
   const chain = (...nodes) => nodes.reduce((a, b) => a.connect(b));
-  chain(
-    source,
-    input,
-    hp,
-    bass,
-    ...eq,
-    presence,
-    air,
-    lp,
-    strip,
-    comp,
-    makeup,
-    pan,
-    out,
-    wet,
-    mix,
-    limiter,
-    limit,
-    ctx.destination,
-  );
+  chain(source, input, hp, bass, ...eq, presence, air, lp, strip);
+  chain(makeup, pan, out, wet, mix, limiter, limit, ctx.destination);
   chain(source, dry, mix);
   chain(lfo, motion, pan.pan);
   lfo.start();
@@ -115,6 +97,8 @@ export async function build(ctx, source) {
       ],
       [presence.frequency, p.frequency],
       [presence.gain, p.presence],
+      [compressed.gain, p.ratio > 1 ? 1 : 0],
+      [uncompressed.gain, p.ratio > 1 ? 0 : 1],
       [comp.threshold, p.threshold],
       [comp.ratio, p.ratio],
       [comp.attack, p.attack / 1000],
@@ -166,7 +150,7 @@ export async function build(ctx, source) {
       left: Math.sqrt(l / 256),
       right: Math.sqrt(r / 256),
       correlation: c / (Math.sqrt(l * r) || 1),
-      reduction: bypassed ? 0 : comp.reduction,
+      reduction: bypassed || p.ratio === 1 ? 0 : comp.reduction,
       spectrum: Array.from(freq),
       wave: Array.from(samples[0]),
     };
