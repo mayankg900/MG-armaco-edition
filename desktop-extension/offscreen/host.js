@@ -1,3 +1,4 @@
+import {valid} from "../presets/model.js";
 let session;
 const idle={active:false};
 function state(){return session?{active:true,tab:session.tab,site:session.site,context:session.ctx.state,bypass:session.bypass,...details()}:idle}
@@ -18,11 +19,12 @@ async function dispatch(m){
    session={stream,ctx,tab:m.tab,site:m.site,bypass:false};
    stream.getAudioTracks()[0].onended=()=>chrome.runtime.sendMessage({target:'worker',cmd:'ended',tab:m.tab});
    session.source=ctx.createMediaStreamSource(stream);
-   session.source.connect(ctx.destination);
+   session.bass=ctx.createBiquadFilter();session.bass.type="lowshelf";session.bass.frequency.value=100;session.source.connect(session.bass).connect(ctx.destination);
    await ctx.resume();return state();
   }catch(e){await stop();stream.getTracks().forEach(t=>t.stop());throw e}
  }
  if(!session)throw Error('Start FX from the toolbar first.');
+ if(m.cmd==='apply')session.bass.gain.setTargetAtTime(valid(m.params).bass,session.ctx.currentTime,.02);
  if(m.cmd==='resume')await session.ctx.resume();
  return state()
 }
