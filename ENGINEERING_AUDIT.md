@@ -16,4 +16,16 @@ Confirmed P0: credentials in app/build.gradle history; an unrestricted bridge vi
 
 Dependency roots: AGP 8.2.2, Gradle 8.4, SDK 35, Java 17, AppCompat 1.6.1, Material 1.11.0, WebKit 1.10.0, AndroidX Media 1.7.0 and youtubedl-android library/ffmpeg 0.17.2. Current repository license GPL-3.0. Transitive vulnerability and notice review is a release gate.
 
-Regression map: launch → Player → local library / picker → Studio → edit / export; YouTube → preview / source import → converter; settings → themes → restart; native player → notification / widget / PiP. Cloud Chromium screenshots are web fixtures only. No original supplied APK pair available.
+Regression map: launch → Player → local library / picker → Studio → edit / export; YouTube → preview / source import → converter; settings → themes → restart; native player → notification / widget / PiP. Cloud Chromium screenshots are web fixtures only. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c27dd133f10e6c240dc9851fcc8cddb6c5b56fe635a505b1e1361ef4baa9e709 -->
+
+No original supplied APK pair available.
+
+### Disposition
+
+The signing guard, generated Android CSP, isolated preview, export workers, container fixes, bounded native writes and downloader changes are implemented and compiled. The debug build and lint pass. See [test evidence and limits](TEST_REPORT.md), [bridge method index](docs/ANDROID_BRIDGE.md), [build guide](BUILDING.md), and [incident response](SECURITY.md).
+
+Highest remaining risks: public signing history, dependency advisories, absence of native runtime evidence for bridge/permissions/storage and lack of physical low-memory qualification. FFmpeg and yt-dlp extraction/merge remain unverified on Android. The player, widget, PiP, microphone, lock-screen controls and multiple API generations require device acceptance. Unimplemented stub methods are indexed separately; avoid treating the presence of a JavaScript button as evidence of a native implementation.
+
+<!-- /coderabbit-ai-generated:v1 -->
