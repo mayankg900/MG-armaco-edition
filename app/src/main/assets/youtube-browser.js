@@ -82,6 +82,11 @@
     ui.watch.href = 'https://www.youtube.com/watch?v=' + result.id;
     ui.watch.textContent = 'Watch on YouTube ↗';
     ui.watch.hidden = false;
+    if(window.AndroidBridge?.previewVideo){
+      window.AndroidBridge.previewVideo(result.id);
+      ui.status.textContent='Preview opened. You can also watch on YouTube.';
+      return;
+    }
     const frame = document.createElement('iframe');
     frame.title = 'YouTube video preview';
     frame.referrerPolicy = 'strict-origin-when-cross-origin';

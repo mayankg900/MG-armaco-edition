@@ -1,0 +1,35 @@
+name: Verify signed release
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    environment: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.4'
+      - name: Check, build and verify
+        shell: bash
+        env:
+          TB_STORE_BASE64: ${{ secrets.TB_STORE_BASE64 }}
+          TB_STORE_PASSWORD: ${{ secrets.TB_STORE_PASSWORD }}
+          TB_KEY_ALIAS: ${{ secrets.TB_KEY_ALIAS }}
+          TB_KEY_PASSWORD: ${{ secrets.TB_KEY_PASSWORD }}
+        run: |
+          set -eu
+          umask 077
+          export TB_STORE_FILE="$RUNNER_TEMP/tigerbeats-signing.jks"
+          trap 'rm -f "$TB_STORE_FILE"' EXIT
+          printf '%s' "$TB_STORE_BASE64" | base64 --decode > "$TB_STORE_FILE"
+          unset TB_STORE_BASE64
+          python3 tools/check-secrets.py
+          gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify app/build/outputs/apk/release/app-release.apk
