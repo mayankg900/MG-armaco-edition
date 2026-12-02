@@ -9,4 +9,5 @@
     <string name="yt_yandex_unavailable">Yandex Browser is not installed or is unavailable.</string>
     <string name="yt_external">This link is outside YouTube. Use Options to continue in Yandex.</string>
     <string name="yt_load_error">YouTube could not load. Check your connection, then use Options → Reload.</string>
+    <string name="yt_ubol_listing">uBlock Origin Lite · Yandex setup</string>
 </resources>

@@ -62,10 +62,11 @@ public final class YouTubeActivity extends Activity {
                 });
             menu.getMenu().add(R.string.yt_yandex).setOnMenuItemClickListener(i -> {
                 String url = page.getUrl();
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(allowed(url) ? url : HOME_URL))
-                        .setPackage("com.yandex.browser"));
-                } catch (ActivityNotFoundException e) { message(R.string.yt_yandex_unavailable); }
+                openInYandex(allowed(url) ? url : HOME_URL);
+                return true;
+            });
+            menu.getMenu().add(R.string.yt_ubol_listing).setOnMenuItemClickListener(i -> {
+                openInYandex("https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh");
                 return true;
             });
             menu.show();
@@ -92,6 +93,14 @@ public final class YouTubeActivity extends Activity {
             }
         });
         if (state == null || page.restoreState(state) == null) page.loadUrl(HOME_URL);
+    }
+
+    private void openInYandex(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage("com.yandex.browser"));
+        } catch (ActivityNotFoundException e) {
+            message(R.string.yt_yandex_unavailable);
+        }
     }
 
     private void message(int text) { Toast.makeText(this, text, Toast.LENGTH_LONG).show(); }
