@@ -7,3 +7,12 @@
 *.apk
 release.jks
 app/src/main/assets/obsidian_fury.mp4
+
+/local.properties
+/keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pem
+.env
+.env.local

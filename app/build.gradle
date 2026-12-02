@@ -2,6 +2,20 @@ plugins {
     id 'com.android.application'
 }
 
+def signing = new Properties()
+def signingFile = rootProject.file('keystore.properties')
+if (signingFile.isFile()) signingFile.withInputStream { signing.load(it) }
+def credential = { name -> System.getenv(name) ?: signing.getProperty(name) }
+def signingKeys = ['TB_STORE_FILE', 'TB_STORE_PASSWORD', 'TB_KEY_ALIAS', 'TB_KEY_PASSWORD']
+def readyToSign = signingKeys.every { credential(it) }
+def requireReleaseSigning = tasks.register('requireReleaseSigning') {
+    doLast {
+        if (!readyToSign || !rootProject.file(credential('TB_STORE_FILE')).isFile())
+            throw new GradleException('Configure all four TB signing settings and an existing private keystore before building release.')
+    }
+}
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach { dependsOn requireReleaseSigning }
+
 android {
     namespace 'com.mg.tigerbeats.studio'
     compileSdk 35
@@ -16,10 +30,12 @@ android {
 
     signingConfigs {
         release {
-            storeFile file('../release.jks')
-            storePassword 'tigerbeats123'
-            keyAlias 'tigerbeats'
-            keyPassword 'tigerbeats123'
+            if (readyToSign) {
+                storeFile rootProject.file(credential('TB_STORE_FILE'))
+                storePassword credential('TB_STORE_PASSWORD')
+                keyAlias credential('TB_KEY_ALIAS')
+                keyPassword credential('TB_KEY_PASSWORD')
+            }
         }
     }
 
