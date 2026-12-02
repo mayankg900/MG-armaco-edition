@@ -45,3 +45,12 @@ html.light-theme #ytWebWatch { color: #932346; }
   #ytWebRow { grid-template-columns: minmax(0, 1fr) auto; }
   #ytWebSubmit { grid-column: 1 / -1; }
 }
+
+#v7ScreenYoutube:not([data-menu]) #ytDestinations,
+#v7ScreenYoutube[data-menu] > :not(#ytDestinations) { display: none !important; }
+#ytDestinations :is(button,a) { display:block; min-height:64px; text-decoration:none; }
+#ytDestinations :focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+#ytDestinations :is(button,a) strong { font-size:1rem; }
+#ytDestinations :is(button,a) small { font-size:.8rem; font-weight:500; }
+#ytDestinations #ytChooseTools { border-inline-start:3px solid #48cfc6; }
+#ytDestinations #ytChooseBrowse { border-inline-start:3px solid #e47b95; }

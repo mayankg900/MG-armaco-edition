@@ -38,6 +38,19 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".YouTubeActivity"
+            android:exported="true"
+            android:label="@string/yt_browser_name"
+            android:icon="@drawable/ic_tigerbeats_browser"
+            android:taskAffinity="com.mg.tigerbeats.studio.youtube"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <!-- Dedicated Native Converter Entry Activity (Section 1A) -->
         <activity
             android:name=".ConverterActivity"

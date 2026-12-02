@@ -739,7 +739,7 @@ html.low-ram-guard *::after {
 }
 </style>
 <link rel="stylesheet" href="studio-liquid.css">
-<link rel="stylesheet" href="youtube-browser.css">
+<link rel="stylesheet" href="youtube-browser.css?v=2">
 <script src="youtube-browser.js" defer></script>
 </head>
 <body class="min-h-screen flex flex-col selection:bg-cyan-500 selection:text-slate-950">
@@ -970,6 +970,14 @@ html.low-ram-guard *::after {
 
 <!-- SCREEN 3: YTMP3-POWERED YOUTUBE SEARCH, LIVE SUGGESTIONS, STREAM & 320KBPS MP3 EXTRACTOR HUB -->
 <section id="v7ScreenYoutube" class="hidden relative z-20 mx-2 mt-2 flex-col gap-3">
+  <section id="ytDestinations" aria-labelledby="ytDestTitle" class="studio-panel rounded-2xl p-5">
+    <p class="mono text-xs tracking-widest">ARMaco MG Edition</p>
+    <h2 id="ytDestTitle" class="font-display text-xl font-bold my-2">YouTube workspace</h2>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <button type="button" id="ytChooseTools" class="daw-btn text-left p-4"><strong>Downloader</strong><br><small id="ytToolsHint">Find your uploads and use local audio tools</small></button>
+      <a id="ytChooseBrowse" href="https://m.youtube.com/" target="_blank" rel="noopener noreferrer" class="daw-btn text-left p-4"><strong>YouTube</strong><br><small>Browse videos on YouTube</small></a>
+    </div>
+  </section>
   <section id="ytWebHub" aria-labelledby="ytWebHeading" hidden>
     <header class="yt-web-heading">
       <span id="ytWebBadge" aria-hidden="true">▶</span>
@@ -1246,7 +1254,7 @@ html.low-ram-guard *::after {
         <polygon points="9.8,8.6 16.2,12 9.8,15.4" fill="url(#v94GradCyan)"/>
         <path d="M6 19.5h12" stroke="#FFD700" stroke-width="1.6" stroke-linecap="round"/>
       </svg>
-      <span>YOUTUBE MP3</span>
+      <span>YOUTUBE</span>
     </button>
     <button type="button" class="v7-nav-tab" data-v7-tab="studio">
       <svg class="v94-tab-svg" viewBox="0 0 24 24" fill="none">
@@ -9579,7 +9587,11 @@ function hasNativeYouTubeConverter() {
   return typeof window.AndroidBridge?.startNativeConversion === 'function';
 }
 
-function switchV7Screen(tabName) {
+function switchV7Screen(tabName, youtubeMenu = false) {
+  if (tabName === 'youtube') {
+    $('v7ScreenYoutube').toggleAttribute('data-menu', youtubeMenu);
+    if (youtubeMenu) window.TigerBeatsYouTube?.leave();
+  }
   if (tabName !== 'youtube') window.TigerBeatsYouTube?.leave();
   v7ActiveTab = tabName;
   const p = $('v7ScreenPlayer');
@@ -10360,7 +10372,7 @@ function initV7FlagshipApp() {
 
   // Wire 4-tab bottom navigation
   document.querySelectorAll('[data-v7-tab]').forEach(btn => {
-    btn.addEventListener('click', () => switchV7Screen(btn.dataset.v7Tab));
+    btn.addEventListener('click', () => switchV7Screen(btn.dataset.v7Tab, btn.dataset.v7Tab === 'youtube'));
   });
 
   // Wire Mini-Player
@@ -11256,6 +11268,22 @@ function wireV8FullStackConverterFeatures() {
   }
 }
 
+  $('ytChooseTools').addEventListener('click', () => {
+    switchV7Screen('youtube');
+    if (hasNativeYouTubeConverter()) {
+      $('v7YtInput')?.focus({preventScroll:true});
+    } else {
+      $('ytWebOwnDownloads').open = true;
+      $('ytWebOwnDownloads').querySelector('summary').focus();
+    }
+  });
+  if (typeof window.AndroidBridge?.openYouTubeBrowser === 'function') {
+    $('ytToolsHint').textContent = 'Convert authorized video links or local files';
+    $('ytChooseBrowse').addEventListener('click', event => {
+      event.preventDefault();
+      window.AndroidBridge.openYouTubeBrowser();
+    });
+  }
   wireV8FullStackConverterFeatures();
   if (hasNativeYouTubeConverter()) {
     wireYtmp3ExtractedFeatures();

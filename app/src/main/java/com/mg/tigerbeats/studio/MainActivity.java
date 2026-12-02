@@ -307,7 +307,8 @@ public class MainActivity extends AppCompatActivity {
         if (intent.getBooleanExtra("open_converter_tab",false)) {
             String url=MediaLink.canonical(intent.getStringExtra("shared_youtube_url"));
             intent.removeExtra("open_converter_tab");intent.removeExtra("shared_youtube_url");
-            webView.evaluateJavascript("switchV7Screen('youtube');"+(url==null?"":"document.getElementById('v9YtUrl').value="+JSONObject.quote(url)+";"),null);
+            webView.evaluateJavascript(url == null ? "switchV7Screen('youtube')" :
+                "openYouTubeHubWithUrl(" + JSONObject.quote(url) + ", 'yt-mp3')", null);
         }
         if (!intent.getBooleanExtra("open_in_studio_daw",false)) return;
         Uri uri = intent.getData();
@@ -326,6 +327,16 @@ public class MainActivity extends AppCompatActivity {
     }
 
     public class AndroidDawBridge {
+        @JavascriptInterface
+        public void openYouTubeBrowser() {
+            runOnUiThread(() -> {
+                if (!isFinishing() && trustedPage(webView.getUrl())) {
+                    startActivity(new Intent(MainActivity.this, YouTubeActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                }
+            });
+        }
+
         @JavascriptInterface
         public void previewVideo(String id) {
             if(id==null || !id.matches("[A-Za-z0-9_-]{11}")) return;

@@ -1,0 +1,12 @@
+<resources>
+    <string name="yt_browser_name">TigerBeats · YouTube</string>
+    <string name="yt_browser_title">TigerBeats  /  YouTube</string>
+    <string name="yt_options">Options</string>
+    <string name="yt_home">YouTube home</string>
+    <string name="yt_reload">Reload</string>
+    <string name="yt_send_video">Send video to Downloader</string>
+    <string name="yt_yandex">Open in Yandex Browser</string>
+    <string name="yt_yandex_unavailable">Yandex Browser is not installed or is unavailable.</string>
+    <string name="yt_external">This link is outside YouTube. Use Options to continue in Yandex.</string>
+    <string name="yt_load_error">YouTube could not load. Check your connection, then use Options → Reload.</string>
+</resources>
