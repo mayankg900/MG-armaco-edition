@@ -18,7 +18,17 @@ Baseline 5c4c221; implementation df2a6f2, regression harness a51a502. Ubuntu 26.
 | UI | Player, Library, Studio, YouTube and Settings sampled at 390×844 and 1280×800 against an archive of baseline assets. The Studio capture has different scroll positions. No pixel-identical claim. |
 | Supply chain | 70 resolved release Maven artifacts inventoried with SHA-256; 3 lack a direct POM license label. OSV returned matches for Jackson core/databind, Commons IO, Commons Compress and yt-dlp. Triage and complete native notice review pending. New mp4-muxer 5.2.2 includes its MIT notice. |
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:202670dcc33812bcca21aec8bb1c07110b483c9dba81b0b997ee3ea2bf5fe873 -->
+
+### Native conversion follow-up
+
+Debug assembly, all five JVM tests and lint passed after adding fixed error categories and a maximum of two delayed retries for recognized transient network failures. Unit fixtures cover precedence of terminal failures over incidental network text, backoff bounds and suppression of raw diagnostics. A 403, 429, provider challenge or Retry-After message stops automatic retries. ADB listed no devices, so this is not a live YouTube or Android runtime qualification. The APK and timing table above describe the earlier hardening build.
+
 ### Reproduction
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Serve app/src/main/assets, open index.html in cloud Chromium, then use coderabbit-agent-browser eval with the contents of tools/tests/master-browser.js, opus-browser.js or encode-benchmark-browser.js. Use a disposable page: these fixtures replace the in-memory working track. To test Android's CSP, serve index.html with the generated studio-policy.txt as the Content-Security-Policy response header. The two independent active-DSP renders tested initially differed. The regression harness therefore compares the exact same rendered input to isolate the verifier/encoder change.
 

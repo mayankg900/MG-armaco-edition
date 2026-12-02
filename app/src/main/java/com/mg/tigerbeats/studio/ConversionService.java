@@ -119,7 +119,7 @@ public class ConversionService extends Service {
         } catch (Exception e) {
             Log.w("TigerBeats", "Conversion stopped: " + e.getClass().getSimpleName());
             if(cancelled.get()) update("Conversion cancelled.",0,"cancelled",null,null);
-            else update(friendlyError(e), 0, "error", null, null);
+            else update(ConversionFailure.classify(e).diagnostic(), 0, "error", null, null);
         } finally {
             deleteTree(workDir); workDir = null; processId = null; running = false; active = false;
             releaseWakeLock(); stopForeground(true); stopSelf();
@@ -135,8 +135,27 @@ public class ConversionService extends Service {
 
     private File download(String url, String mode, int bitrate, int quality) throws Exception {
         update("Finding media streams", 2, "running", null, null);
-        YoutubeDLRequest request = makeRequest(url, mode, bitrate, quality);
-        execute(request, "Downloading media", 2, 88);
+        for (int retries = 0; ; retries++) {
+            checkCancelled();
+            try {
+                execute(makeRequest(url, mode, bitrate, quality), "Downloading media", 2, 88);
+                break;
+            } catch (Exception e) {
+                checkCancelled();
+                int delay = ConversionFailure.classify(e).retryDelay(retries,
+                        java.util.concurrent.ThreadLocalRandom.current().nextInt(500));
+                if (delay < 0) throw e;
+                update("Connection interrupted. Retrying (" + (retries + 1) + "/2)…", 2, "running", null, null);
+                while (delay > 0) {
+                    checkCancelled();
+                    int step = Math.min(100, delay);
+                    Thread.sleep(step);
+                    delay -= step;
+                }
+            } finally {
+                processId = null;
+            }
+        }
         checkCancelled();
         File output = findOutput(mode);
         if (output == null) throw new IllegalStateException("The site did not provide a compatible " + mode.toUpperCase(Locale.ROOT) + " stream. Try another quality or video.");
@@ -150,6 +169,7 @@ public class ConversionService extends Service {
         request.addOption("--newline");
         request.addOption("--retries", "0");
         request.addOption("--fragment-retries", "0");
+        request.addOption("--extractor-retries", "0");
         request.addOption("--socket-timeout", "20");
         request.addOption("--max-filesize", "1G");
         request.addOption("--no-mtime");
@@ -265,21 +285,6 @@ public class ConversionService extends Service {
     private static String safeName(String name) {
         String safe = (name == null ? "TigerBeats_Export" : name).replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
         if (safe.isEmpty()) safe = "TigerBeats_Export"; return safe.substring(0, Math.min(100, safe.length()));
-    }
-    private static String lowerMessage(Exception e) { return e.getMessage() == null ? "" : e.getMessage().toLowerCase(Locale.ROOT); }
-    private String friendlyError(Exception e) {
-        String message = e.getMessage(); if (message == null || message.trim().isEmpty()) return "Download failed. Check the link and try again.";
-        String lower = message.toLowerCase(Locale.ROOT);
-        if (lower.contains("no space") || lower.contains("enospc")) return "Not enough free storage. Clear space and try again.";
-        if (lower.contains("private video") || lower.contains("sign in") || lower.contains("members-only") || lower.contains("login required"))
-            return "This video could not be accessed. Check the link or try a publicly available video.";
-        if (cancelled.get()) return "Conversion cancelled.";
-        if (lower.contains("429")) return "YouTube rate limit. Wait before trying again.";
-        if (lower.contains("challenge") || lower.contains("token") || lower.contains("403")) return "Provider restricted access. Open YouTube or import your original file.";
-        if (lower.contains("format")) return "Requested format unavailable. Choose another format.";
-        if (lower.contains("ffmpeg")) return "Could not merge or convert this media.";
-        if (lower.contains("network") || lower.contains("timeout")) return "Network unavailable. Check your connection and retry.";
-        return "Conversion failed. Check the input and available storage.";
     }
     private void checkCancelled() throws CancelledException { if (cancelled.get()) throw new CancelledException(); }
     private void remember(Uri uri, String name, String mode) {
