@@ -2,10 +2,28 @@
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Android SDK](https://img.shields.io/badge/Android-API%2024%2B-brightgreen.svg)](https://developer.android.com/)
-[![Build Status](https://img.shields.io/badge/Build-Passing-success.svg)](#-building-the-project)
-[![Audio Engine](https://img.shields.io/badge/Engine-64bit%20Anti--Shatter%20DSP-cyan.svg)](#-audio-dsp--playback-engine)
+<!-- coderabbit-ai-generated:v1 -->
 
-**TigerBeats Studio V9.4 (ARMaco MG Edition)** is a high-performance Android Digital Audio Workstation (DAW), YouTube MP3/MP4 Converter, 3D Spatial Audio Processor, and Custom Music Player built for Android devices.
+<!-- coderabbit-ai-generated-section:v1:dd800e587a7714d88c86a0490f626cd4f3f98ddcd6faddb66e61663f55b4023d -->
+
+[![Testing](https://img.shields.io/badge/Testing-see%20report-blue.svg)](TEST_REPORT.md)
+
+<!-- /coderabbit-ai-generated:v1 -->
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:96a7cd03d8ac7cfd3a2d8ece764b68052b75af7c7cf31b8d2f2258168f8c6e96 -->
+
+[![Audio Engine](https://img.shields.io/badge/Engine-ARMaco%20DSP-cyan.svg)](#-audio-dsp--playback-engine)
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a0068397f72a786b6b20f797bf4715d02610dd4c3310e2c4633eefbe822d8f56 -->
+
+**TigerBeats Studio V9.4 (ARMaco MG Edition)** is an Android audio studio with a DAW, local player, DSP profiles and on-device media converter. See the [test report](TEST_REPORT.md) for tested behavior and device checks still outstanding.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ---
 
@@ -16,10 +34,22 @@
 * **Format Options**:
   * **YouTube → MP3**: Audio extraction at up to 320 kbps.
   * **YouTube → MP4 (720p/1080p)**: Download video and audio streams seamlessly merged into a single MP4 container via FFmpeg.
-* **Auto-Updating Core**: Built-in automatic fallback engine updates to handle YouTube's latest bot protection and PO Token checks.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ff37652f33af176be225b0112f2955b5c526a84bdc5a46e1cb9f739d8ab898b7 -->
+
+* **Reliability**: Conversion runs locally for content you are authorized to download. Upstream restrictions can prevent a download; the app reports the failure. The extractor is pinned and does not update itself automatically.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### 💿 2. Realistic Vinyl Player & Physics Tonearm
-* **60 FPS Hardware-Accelerated Visualizer**: Interactive spinning vinyl record with live neon FFT waveform bars.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:7a4bb143060fef87357c9544791eeb8f0f81e946141be5b896818178826f7e57 -->
+
+* **Vinyl Visualizer**: Interactive spinning record with neon FFT waveform bars.
+
+<!-- /coderabbit-ai-generated:v1 -->
 * **Realistic Tonearm Tracking**: Smooth physics-based tonearm movement that positions the stylus needle directly onto the outer grooves of the spinning vinyl disc during playback.
 
 ### 🌌 3. Ambient Visual Themes
@@ -30,7 +60,13 @@
 * 🤖 **Obsidian Fury Easter Egg**: Secret Jaeger Reactor modal reveal unlocked via a triple-tap gesture on the signature heart icon.
 
 ### 🎧 4. Audio DSP & Playback Engine
-* **Armaco 3D Spatial V-CURVE**: 64-Bit Anti-Shatter DSP with headroom compensation.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:bbf5651cd9038c66ac30bda6e510fe88b2467c0a0de5dbfe328d91b6334f9a20 -->
+
+* **Armaco 3D Spatial V-CURVE**: Studio DSP controls and sound profiles.
+
+<!-- /coderabbit-ai-generated:v1 -->
 * **Local Sound Profiles**: Preset preview filters including *Original Studio Master*, *Lo-Fi Chill*, *Slowed + Reverb*, *Nightcore*, *Sub-Bass Boost*, and *8D Spatial*.
 
 ### 📱 5. Deep Android System Integration
@@ -53,24 +89,41 @@
 
 ## 🔨 Building the Project
 
-### Prerequisites
-* **Android Studio**: Android Studio Ladybug or newer.
-* **JDK**: OpenJDK 17 or Java 17.
-* **Android NDK**: API level 24+.
+<!-- coderabbit-ai-generated:v1 -->
 
-### Build Commands
+<!-- coderabbit-ai-generated-section:v1:7614b3bc32f3d72e7dd7868ee6385c622932ddb4963fbda438409af18c4ea4d5 -->
+
+### Prerequisites
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:061fb7b7b53084aa32ae25594786e2f88b47f0db79949a4624e4ca9ee4482110 -->
+
+Use JDK 17, Android SDK platform 35 and build-tools 34.0.0. Open the project in Android Studio and configure the SDK. The Gradle wrapper downloads and verifies Gradle 8.4.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ```bash
-# Clone the repository
 git clone https://github.com/mayankg900/MG-armaco-edition.git
 cd MG-armaco-edition
+<!-- coderabbit-ai-generated:v1 -->
 
-# Build Debug APK
-./gradlew assembleDebug
+<!-- coderabbit-ai-generated-section:v1:c4e2f1a9549c0dde21e1e88c437311613d13bdbf96eedd506ccdd070849ffb21 -->
 
-# Build Signed Production Release APK
-./gradlew assembleRelease
+./gradlew :app:assembleDebug
+
+<!-- /coderabbit-ai-generated:v1 -->
 ```
+
+The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. It is a testing build; Android runtime behavior is not verified on every device. For tests and release signing, see [BUILDING.md](BUILDING.md) and [TEST_REPORT.md](TEST_REPORT.md). Preserve the existing signing key when upgrading an installed app.
+
+### Website and desktop extension
+
+The [TigerBeats website](https://mayankg900.github.io/MG-armaco-edition/) uses the root landing page and links to the browser DAW. Publication requires GitHub Pages to be configured for GitHub Actions. See [Pages setup](docs/PAGES.md).
+
+TigerBeats FX is a separate desktop Chrome extension; see its [installation guide](desktop-extension/README.md).
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ---
 

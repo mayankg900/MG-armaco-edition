@@ -16,3 +16,15 @@ app/src/main/assets/obsidian_fury.mp4
 *.pem
 .env
 .env.local
+
+# Android Studio device and per-user state
+/.idea/caches/
+/.idea/deploymentTargetSelector.xml
+/.idea/appInsightsSettings.xml
+
+# Generated GitHub Pages artifact
+/_site/
+
+# Python test caches
+__pycache__/
+*.py[cod]
