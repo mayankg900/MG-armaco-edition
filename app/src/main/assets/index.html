@@ -10707,6 +10707,7 @@ let v9AutoLoadNativeIntoPlayer = false;
 let v9AutoPlayNativePlayer = false;
 
 function v9SetMessage(message, isError = false) {
+  if (isError && $('v9JobPanel')) $('v9JobPanel').classList.remove('hidden');
   const el = $('v9JobMessage');
   const err = $('v9JobError');
   if (el) el.textContent = message || '';
@@ -10773,7 +10774,17 @@ function v9StartConversion() {
   const mode = $('v9Mode') ? $('v9Mode').value : 'yt-mp3';
   const youtube = mode === 'yt-mp3' || mode === 'yt-mp4';
   const input = youtube ? (($('v9YtUrl') && $('v9YtUrl').value) || '').trim() : v9SelectedMediaUri;
-  if (youtube && !extractYouTubeId(input)) { v9SetMessage('Enter one valid YouTube video URL. Playlists are not supported.', true); return false; }
+  if (youtube) {
+    let hasPlaylist = false;
+    try {
+      const parsed = new URL(input);
+      hasPlaylist = [...parsed.searchParams.keys()].some(key => key.toLowerCase() === 'list')
+        || /^\/playlist(?:\/|$)/i.test(parsed.pathname);
+    } catch (_) { /* The native validator also rejects malformed links. */ }
+    if (hasPlaylist || !extractYouTubeId(input)) {
+      v9SetMessage('Enter a single video link without a playlist parameter.', true); return false;
+    }
+  }
   if (!youtube && !input) { v9SetMessage('Choose a local media file with the Android system picker first.', true); return false; }
   if (!window.AndroidBridge || typeof window.AndroidBridge.startNativeConversion !== 'function') {
     v9SetMessage('On-device conversion is available in the installed Android app.', true); return false;

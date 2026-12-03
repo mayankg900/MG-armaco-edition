@@ -28,7 +28,7 @@ enum ConversionFailure {
         if (contains(m,"private video","sign in","login required","members-only","age-restricted","age restricted",
                 "not available in your country","geo restricted","video unavailable","video is unavailable")) return RESTRICTED;
         if (contains(m,"unsupported youtube link","unsupported url")) return UNSUPPORTED_URL;
-        if (contains(m,"choose mp3 or mp4")) return UNSUPPORTED_OUTPUT;
+        if (contains(m,"choose mp3 or mp4","choose a supported video resolution")) return UNSUPPORTED_OUTPUT;
         if (contains(m,"no space","enospc","storage","permission denied","output already exists","save the file","downloads file")) return STORAGE;
         if (contains(m,"choose a local file","read the selected file")) return LOCAL_INPUT;
         if (contains(m,"ffmpeg","postprocessing","could not convert")) return FFMPEG;

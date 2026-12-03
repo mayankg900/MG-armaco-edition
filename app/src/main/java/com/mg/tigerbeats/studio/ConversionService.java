@@ -182,9 +182,7 @@ public class ConversionService extends Service {
             request.addOption("--audio-format", "mp3");
             request.addOption("--audio-quality", Math.max(64, Math.min(320, bitrate)) + "K");
         } else {
-            String selector = quality > 0
-                    ? "bestvideo[height<=" + quality + "][ext=mp4]+bestaudio[ext=m4a]/best[height<=" + quality + "][ext=mp4]/best[height<=" + quality + "]/best"
-                    : "bestvideo+bestaudio/best";
+            String selector = ConversionFormats.videoSelector(quality);
             request.addOption("-f", selector);
             request.addOption("--merge-output-format", "mp4");
             request.addOption("--remux-video", "mp4");
@@ -240,8 +238,12 @@ public class ConversionService extends Service {
                 if (out == null) throw new IllegalStateException("Could not open the Downloads file.");
                 byte[] buffer = new byte[65536]; int n;
                 while ((n = in.read(buffer)) >= 0) { checkCancelled(); out.write(buffer, 0, n); }
-                out.flush(); ContentValues ready = new ContentValues(); ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                getContentResolver().update(uri, ready, null, null); done = true; return uri;
+                out.flush();
+                checkCancelled();
+                ContentValues ready = new ContentValues(); ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                if (getContentResolver().update(uri, ready, null, null) != 1)
+                    throw new IllegalStateException("Could not save the file to Downloads.");
+                done = true; return uri;
             } finally { if (!done) getContentResolver().delete(uri, null, null); }
         }
         File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "TigerBeatsStudio");
