@@ -63,7 +63,7 @@ public class ConversionService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_CANCEL.equals(intent.getAction())) { cancelCurrent(); return START_NOT_STICKY; }
         if (intent == null || !ACTION_START.equals(intent.getAction())) return START_NOT_STICKY;
-        if (running) { update("A download is already running.", 0, "error", null, null); return START_NOT_STICKY; }
+        if (running) return START_NOT_STICKY;
         running = true; active = true; cancelled.set(false);
         PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
         if (power != null) { wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TigerBeats:Conversion"); wakeLock.acquire(TimeUnit.HOURS.toMillis(5)); }
@@ -82,8 +82,12 @@ public class ConversionService extends Service {
         try {
             String format = mode == null ? "mp3" : mode.replace("yt-", "");
             if (!("mp3".equals(format) || "mp4".equals(format))) throw new IllegalArgumentException("Choose MP3 or MP4 output.");
-            if (source == null) validateMediaUrl(url);
-            workDir = new File(getCacheDir(), "tigerbeats-" + System.currentTimeMillis());
+            if(source!=null && !"content".equals(Uri.parse(source).getScheme())) throw new IllegalArgumentException("Choose a local file.");
+            if (source == null && (url=MediaLink.canonical(url))==null) throw new IllegalArgumentException("Unsupported YouTube link");
+            File jobs=new File(getCacheDir(),"conversion-jobs");
+            File[] abandoned=jobs.listFiles(f->f.getName().matches("[0-9a-f-]{36}"));
+            if(abandoned!=null) for(File old:abandoned) deleteTree(old);
+            workDir = new File(jobs, java.util.UUID.randomUUID().toString());
             if (!workDir.mkdirs()) throw new IllegalStateException("Temporary storage is unavailable. Free up device space and try again.");
             initializeEngines();
 
@@ -113,8 +117,9 @@ public class ConversionService extends Service {
         } catch (CancelledException e) {
             update("Download cancelled.", 0, "cancelled", null, null);
         } catch (Exception e) {
-            Log.e("TigerBeats", "On-device download failed", e);
-            update(friendlyError(e), 0, "error", null, null);
+            Log.w("TigerBeats", "Conversion stopped: " + e.getClass().getSimpleName());
+            if(cancelled.get()) update("Conversion cancelled.",0,"cancelled",null,null);
+            else update(ConversionFailure.classify(e).diagnostic(), 0, "error", null, null);
         } finally {
             deleteTree(workDir); workDir = null; processId = null; running = false; active = false;
             releaseWakeLock(); stopForeground(true); stopSelf();
@@ -130,17 +135,26 @@ public class ConversionService extends Service {
 
     private File download(String url, String mode, int bitrate, int quality) throws Exception {
         update("Finding media streams", 2, "running", null, null);
-        YoutubeDLRequest request = makeRequest(url, mode, bitrate, quality);
-        try {
-            execute(request, "Downloading media", 2, 88);
-        } catch (Exception first) {
-            if (cancelled.get()) throw new CancelledException();
-            String detail = lowerMessage(first);
-            if (detail.contains("page needs to be reloaded") || detail.contains("precondition check failed") || detail.contains("http error 403")) {
-                update("Updating download engine", 2, "running", null, null);
-                YoutubeDL.getInstance().updateYoutubeDL(getApplicationContext(), YoutubeDL.UpdateChannel._STABLE);
-                execute(makeRequest(url, mode, bitrate, quality), "Retrying download", 2, 88);
-            } else throw first;
+        for (int retries = 0; ; retries++) {
+            checkCancelled();
+            try {
+                execute(makeRequest(url, mode, bitrate, quality), "Downloading media", 2, 88);
+                break;
+            } catch (Exception e) {
+                checkCancelled();
+                int delay = ConversionFailure.classify(e).retryDelay(retries,
+                        java.util.concurrent.ThreadLocalRandom.current().nextInt(500));
+                if (delay < 0) throw e;
+                update("Connection interrupted. Retrying (" + (retries + 1) + "/2)…", 2, "running", null, null);
+                while (delay > 0) {
+                    checkCancelled();
+                    int step = Math.min(100, delay);
+                    Thread.sleep(step);
+                    delay -= step;
+                }
+            } finally {
+                processId = null;
+            }
         }
         checkCancelled();
         File output = findOutput(mode);
@@ -153,6 +167,11 @@ public class ConversionService extends Service {
         YoutubeDLRequest request = new YoutubeDLRequest(url);
         request.addOption("--no-warnings");
         request.addOption("--newline");
+        request.addOption("--retries", "0");
+        request.addOption("--fragment-retries", "0");
+        request.addOption("--extractor-retries", "0");
+        request.addOption("--socket-timeout", "20");
+        request.addOption("--max-filesize", "1G");
         request.addOption("--no-mtime");
         request.addOption("--no-playlist");
         request.addOption("--restrict-filenames");
@@ -163,9 +182,7 @@ public class ConversionService extends Service {
             request.addOption("--audio-format", "mp3");
             request.addOption("--audio-quality", Math.max(64, Math.min(320, bitrate)) + "K");
         } else {
-            String selector = quality > 0
-                    ? "bestvideo[height<=" + quality + "][ext=mp4]+bestaudio[ext=m4a]/best[height<=" + quality + "][ext=mp4]/best[height<=" + quality + "]/best"
-                    : "bestvideo+bestaudio/best";
+            String selector = ConversionFormats.videoSelector(quality);
             request.addOption("-f", selector);
             request.addOption("--merge-output-format", "mp4");
             request.addOption("--remux-video", "mp4");
@@ -207,14 +224,6 @@ public class ConversionService extends Service {
         return null;
     }
 
-    private void validateMediaUrl(String value) {
-        if (value == null || value.trim().isEmpty()) throw new IllegalArgumentException("Paste a video link.");
-        Uri uri = Uri.parse(value.trim());
-        String scheme = uri.getScheme(), host = uri.getHost();
-        if (!"https".equalsIgnoreCase(scheme) || host == null || host.trim().isEmpty() || uri.getUserInfo() != null)
-            throw new IllegalArgumentException("Use a complete HTTPS link to a supported public video.");
-    }
-
     private Uri saveToDownloads(File file, String name, String mime) throws Exception {
         if (Build.VERSION.SDK_INT >= 29) {
             ContentValues values = new ContentValues();
@@ -229,13 +238,20 @@ public class ConversionService extends Service {
                 if (out == null) throw new IllegalStateException("Could not open the Downloads file.");
                 byte[] buffer = new byte[65536]; int n;
                 while ((n = in.read(buffer)) >= 0) { checkCancelled(); out.write(buffer, 0, n); }
-                out.flush(); ContentValues ready = new ContentValues(); ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                getContentResolver().update(uri, ready, null, null); done = true; return uri;
+                out.flush();
+                checkCancelled();
+                ContentValues ready = new ContentValues(); ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                if (getContentResolver().update(uri, ready, null, null) != 1)
+                    throw new IllegalStateException("Could not save the file to Downloads.");
+                done = true; return uri;
             } finally { if (!done) getContentResolver().delete(uri, null, null); }
         }
         File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "TigerBeatsStudio");
         if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("Could not create the Downloads folder.");
         File dest = new File(dir, name);
+        if (!dest.createNewFile()) throw new IllegalStateException("Output already exists.");
+        boolean saved=false;
+        try {
         try (InputStream in = new FileInputStream(file); OutputStream out = new FileOutputStream(dest)) {
             byte[] buffer = new byte[65536]; int n;
             while ((n = in.read(buffer)) >= 0) { checkCancelled(); out.write(buffer, 0, n); }
@@ -243,7 +259,9 @@ public class ConversionService extends Service {
         ContentValues values = new ContentValues(); values.put(MediaStore.MediaColumns.DATA, dest.getAbsolutePath());
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, name); values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
         Uri collection = mime.startsWith("video/") ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
-        return getContentResolver().insert(collection, values);
+        Uri result=getContentResolver().insert(collection, values);
+        saved=result!=null;return result;
+        } finally { if(!saved) dest.delete(); }
     }
 
     private void copyInput(Uri uri, File destination) throws Exception {
@@ -269,15 +287,6 @@ public class ConversionService extends Service {
     private static String safeName(String name) {
         String safe = (name == null ? "TigerBeats_Export" : name).replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
         if (safe.isEmpty()) safe = "TigerBeats_Export"; return safe.substring(0, Math.min(100, safe.length()));
-    }
-    private static String lowerMessage(Exception e) { return e.getMessage() == null ? "" : e.getMessage().toLowerCase(Locale.ROOT); }
-    private String friendlyError(Exception e) {
-        String message = e.getMessage(); if (message == null || message.trim().isEmpty()) return "Download failed. Check the link and try again.";
-        String lower = message.toLowerCase(Locale.ROOT);
-        if (lower.contains("no space") || lower.contains("enospc")) return "Not enough free storage. Clear space and try again.";
-        if (lower.contains("private video") || lower.contains("sign in") || lower.contains("members-only") || lower.contains("login required"))
-            return "This video could not be accessed. Check the link or try a publicly available video.";
-        return message;
     }
     private void checkCancelled() throws CancelledException { if (cancelled.get()) throw new CancelledException(); }
     private void remember(Uri uri, String name, String mode) {

@@ -50,13 +50,23 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class MainActivity extends AppCompatActivity {
+    private final ExportSink sink=new ExportSink(this);
+    private String studioPolicy;
     private WebView webView;
+    private android.webkit.PermissionRequest pendingMic;
+    private volatile String selectedConversionUri;
+    private static boolean trustedPage(String value) {
+        return value != null && STUDIO_PAGE.equals(value.split("[?#]", 2)[0]);
+    }
+    private static boolean contentUri(String value) {
+        return value != null && value.length() <= 4096 && "content".equals(Uri.parse(value).getScheme());
+    }
     private WebViewAssetLoader assetLoader;
     private boolean playbackPageReady;
     private final BroadcastReceiver playbackReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { syncPlaybackPage(); }
     };
-    private final ExecutorService bgExecutor = Executors.newCachedThreadPool();
+    private final ExecutorService bgExecutor = Executors.newSingleThreadExecutor();
     private android.webkit.ValueCallback<Uri[]> filePathCallback;
     private static final int REQUEST_FILE_CHOOSER = 102;
     private static final int REQUEST_PLAYBACK_FILE = 103;
@@ -87,6 +97,10 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        try (java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(getAssets().open("studio-policy.txt"),StandardCharsets.UTF_8))) {
+            studioPolicy=reader.readLine();
+            if(studioPolicy==null) throw new java.io.IOException();
+        } catch(java.io.IOException missing) { finish(); return; }
         webView = new WebView(this);
         setContentView(webView);
 
@@ -98,10 +112,20 @@ public class MainActivity extends AppCompatActivity {
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
         ws.setMediaPlaybackRequiresUserGesture(false);
-        ws.setAllowFileAccess(true);
-        ws.setAllowContentAccess(true);
+        WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0);
+        ws.setAllowFileAccess(false);
+        ws.setAllowFileAccessFromFileURLs(false);
+        ws.setAllowUniversalAccessFromFileURLs(false);
+        ws.setAllowContentAccess(false);
 
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest r) {
+                if (r.isForMainFrame() && trustedPage(r.getUrl().toString())) return false;
+                if (r.isForMainFrame() && r.hasGesture() && "https".equals(r.getUrl().getScheme()))
+                    try { startActivity(new Intent(Intent.ACTION_VIEW,r.getUrl())); } catch (android.content.ActivityNotFoundException ignored) {}
+                return true;
+            }
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 playbackPageReady = false;
@@ -109,10 +133,16 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                WebResourceResponse proxyResp = CorsRangeWebViewInterceptor.handleProxyRequest(request);
-                if (proxyResp != null) return proxyResp;
+                if (request.isForMainFrame() && !trustedPage(request.getUrl().toString()))
+                    return new WebResourceResponse("text/plain","UTF-8",new java.io.ByteArrayInputStream(new byte[0]));
+                WebResourceResponse retired=CorsRangeWebViewInterceptor.handleProxyRequest(request);
+                if(retired!=null)return retired;
                 WebResourceResponse assetResp = assetLoader.shouldInterceptRequest(request.getUrl());
-                if (assetResp != null) return assetResp;
+                if (assetResp != null) {
+                    if (trustedPage(request.getUrl().toString())) assetResp.setResponseHeaders(java.util.Collections.singletonMap(
+                        "Content-Security-Policy", studioPolicy));
+                    return assetResp;
+                }
                 return super.shouldInterceptRequest(view, request);
             }
 
@@ -129,11 +159,15 @@ public class MainActivity extends AppCompatActivity {
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(final android.webkit.PermissionRequest request) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    request.grant(request.getResources());
-                }
+                if (!trustedPage(webView.getUrl()) || !"https://appassets.androidplatform.net".equals(request.getOrigin().toString().replaceAll("/$",""))
+                    || !java.util.Arrays.asList(request.getResources()).contains(android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE) || pendingMic != null) { request.deny(); return; }
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)
+                    request.grant(new String[]{android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                else { pendingMic=request; requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},101); }
             }
-
+            @Override public void onPermissionRequestCanceled(android.webkit.PermissionRequest request) {
+                if (request==pendingMic) pendingMic=null;
+            }
             @Override
             public boolean onShowFileChooser(WebView webView, android.webkit.ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
                 if (MainActivity.this.filePathCallback != null) {
@@ -152,20 +186,20 @@ public class MainActivity extends AppCompatActivity {
         });
         webView.addJavascriptInterface(new AndroidDawBridge(), "AndroidBridge");
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 101);
-            }
-        }
-
         IntentFilter filter = new IntentFilter(ConversionService.ACTION_BROADCAST_UPDATE);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(conversionReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
-        } else {
-            registerReceiver(conversionReceiver, filter);
-        }
+        ContextCompat.registerReceiver(this, conversionReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
 
         webView.loadUrl(STUDIO_PAGE);
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(code, permissions, grants);
+        if (code==101 && pendingMic!=null) {
+            android.webkit.PermissionRequest request=pendingMic; pendingMic=null;
+            if (trustedPage(webView.getUrl()) && grants.length>0 && grants[0]==PackageManager.PERMISSION_GRANTED)
+                request.grant(new String[]{android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+            else request.deny();
+        }
     }
 
     @Override
@@ -183,7 +217,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        if (Build.VERSION.SDK_INT >= 26) super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
         if (webView != null) {
             String js = "if(window.__setPipMode){window.__setPipMode(" + isInPictureInPictureMode + ");}";
             webView.evaluateJavascript(js, null);
@@ -215,8 +249,17 @@ public class MainActivity extends AppCompatActivity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQUEST_FILE_CHOOSER && filePathCallback != null) {
-            filePathCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+            Uri[] picked=WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+            if(picked!=null) for(Uri item:picked) {
+                if(item==null || !contentUri(item.toString())) { picked=null; break; }
+            }
+            filePathCallback.onReceiveValue(picked);
             filePathCallback = null;
+        } else if (requestCode==4101 && playbackPageReady) {
+            Uri uri=resultCode==RESULT_OK && data!=null ? data.getData() : null;
+            selectedConversionUri=uri!=null && contentUri(uri.toString()) ? uri.toString() : null;
+            webView.evaluateJavascript("window.onNativeMediaPicked?.("+JSONObject.quote(selectedConversionUri==null?"":selectedConversionUri)+","+
+                JSONObject.quote(selectedConversionUri==null?"":displayName(uri))+",'media')",null);
         } else if (requestCode == REQUEST_PLAYBACK_FILE && resultCode == RESULT_OK && data != null) {
             Uri uri = data.getData();
             if (!ArmacoPlaybackService.isLocalAudioUri(uri) || !playbackPageReady) return;
@@ -244,6 +287,11 @@ public class MainActivity extends AppCompatActivity {
     protected void onDestroy() {
         playbackPageReady = false;
         try { unregisterReceiver(conversionReceiver); } catch (Exception ignored) {}
+        if (pendingMic!=null) { pendingMic.deny(); pendingMic=null; }
+        if (filePathCallback!=null) {filePathCallback.onReceiveValue(null);filePathCallback=null;}
+        sink.discard();
+        bgExecutor.shutdownNow();
+        if(webView!=null){webView.removeJavascriptInterface("AndroidBridge"); webView.destroy();}
         super.onDestroy();
     }
 
@@ -255,7 +303,14 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void handleIncomingAudioIntent(Intent intent) {
-        if (!playbackPageReady || intent == null || !intent.getBooleanExtra("open_in_studio_daw", false)) return;
+        if (!playbackPageReady || intent == null) return;
+        if (intent.getBooleanExtra("open_converter_tab",false)) {
+            String url=MediaLink.canonical(intent.getStringExtra("shared_youtube_url"));
+            intent.removeExtra("open_converter_tab");intent.removeExtra("shared_youtube_url");
+            webView.evaluateJavascript(url == null ? "switchV7Screen('youtube')" :
+                "openYouTubeHubWithUrl(" + JSONObject.quote(url) + ", 'yt-mp3')", null);
+        }
+        if (!intent.getBooleanExtra("open_in_studio_daw",false)) return;
         Uri uri = intent.getData();
         if (!ArmacoPlaybackService.isLocalAudioUri(uri)) return;
         intent.removeExtra("open_in_studio_daw");
@@ -273,6 +328,34 @@ public class MainActivity extends AppCompatActivity {
 
     public class AndroidDawBridge {
         @JavascriptInterface
+        public void openYouTubeBrowser() {
+            runOnUiThread(() -> {
+                if (!isFinishing() && trustedPage(webView.getUrl())) {
+                    startActivity(new Intent(MainActivity.this, YouTubeActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void previewVideo(String id) {
+            if(id==null || !id.matches("[A-Za-z0-9_-]{11}")) return;
+            runOnUiThread(()->{
+                if(isFinishing() || !trustedPage(webView.getUrl())) return;
+                WebView preview=new WebView(MainActivity.this);
+                preview.getSettings().setJavaScriptEnabled(true);
+                preview.getSettings().setAllowFileAccess(false);
+                preview.getSettings().setAllowContentAccess(false);
+                preview.setWebViewClient(new WebViewClient());
+                android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(MainActivity.this).setView(preview)
+                    .setNegativeButton("Close",null).create();
+                dialog.setOnDismissListener(d->{preview.stopLoading();preview.destroy();});
+                dialog.show();
+                preview.loadDataWithBaseURL("https://appassets.androidplatform.net/","<meta name='viewport' content='width=device-width'><style>*{margin:0;border:0}iframe{width:100vw;height:100vh}</style><iframe referrerpolicy='strict-origin' allowfullscreen src='https://www.youtube-nocookie.com/embed/"+id+"'></iframe>","text/html","UTF-8",null);
+            });
+        }
+
+        @JavascriptInterface
         public boolean isAndroidApp() { return true; }
 
         @JavascriptInterface
@@ -280,7 +363,16 @@ public class MainActivity extends AppCompatActivity {
             if (input == null || input.trim().isEmpty()) return false;
             Intent svc = new Intent(MainActivity.this, ConversionService.class);
             svc.setAction(ConversionService.ACTION_START);
-            svc.putExtra("input", input.trim());
+            if (ConversionService.isConversionRunning() || outName!=null && outName.length()>200) return false;
+            if ("audio-mp3".equals(mode) || "video-mp4".equals(mode)) {
+                if (!input.equals(selectedConversionUri)) return false;
+                svc.putExtra("source",input);
+                mode=mode.endsWith("mp3")?"mp3":"mp4";
+            } else {
+                String link=MediaLink.canonical(input);
+                if (link==null || !("yt-mp3".equals(mode)||"yt-mp4".equals(mode))) return false;
+                svc.putExtra("input",link);
+            }
             svc.putExtra("mode", mode != null ? mode : "yt-mp3");
             svc.putExtra("bitrate", bitrate);
             svc.putExtra("quality", quality);
@@ -303,7 +395,16 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public String getNativeConversionState() {
             SharedPreferences prefs = getSharedPreferences(ConversionService.PREFS_NAME, MODE_PRIVATE);
-            return prefs.getString("conversion_runtime_state", "{}");
+            try {
+                JSONObject snapshot=new JSONObject();
+                String state=prefs.getString("state","");
+                boolean interrupted="running".equals(state) && !ConversionService.isConversionRunning();
+                snapshot.put("state",interrupted?"error":state);
+                snapshot.put("message",interrupted?"The previous job stopped. Retry the conversion.":prefs.getString("message",""));
+                snapshot.put("progress",prefs.getInt("progress",0));
+                snapshot.put("uri",prefs.getString("uri",""));snapshot.put("name",prefs.getString("name",""));
+                return snapshot.toString();
+            } catch(org.json.JSONException ignored){return "{}";}
         }
 
         @JavascriptInterface
@@ -317,12 +418,15 @@ public class MainActivity extends AppCompatActivity {
             Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             pick.addCategory(Intent.CATEGORY_OPENABLE);
             pick.setType("video".equalsIgnoreCase(mediaKind) ? "video/*" : "audio/*");
-            startActivityForResult(pick, 4101);
+            runOnUiThread(()->{
+                try {startActivityForResult(pick,4101);}
+                catch(android.content.ActivityNotFoundException e){webView.evaluateJavascript("window.onNativeMediaPicked?.('','','')",null);}
+            });
         }
 
         @JavascriptInterface
         public String readDeviceSongBase64(String uriStr) {
-            if (uriStr == null || uriStr.isEmpty()) return "";
+            if (!contentUri(uriStr)) return "";
             try (InputStream in = getContentResolver().openInputStream(Uri.parse(uriStr));
                  ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 if (in == null) return "";
@@ -382,7 +486,8 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public int playDeviceSong(String uriStr, String title, String artist, String queueJson, float speed) {
-            if (uriStr == null) return 0;
+            if (!contentUri(uriStr) || title!=null && title.length()>1024 || artist!=null && artist.length()>1024 ||
+                queueJson!=null && queueJson.length()>512000 || !Float.isFinite(speed) || speed<=0 || speed>4) return 0;
             Uri uri = Uri.parse(uriStr);
             if (!ArmacoPlaybackService.isLocalAudioUri(uri)) return 0;
             try {
@@ -445,6 +550,7 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public boolean shareNativeFile(String uriStr, String mime) {
             try {
+                if (!contentUri(uriStr)) return false;
                 Intent share = new Intent(Intent.ACTION_SEND);
                 share.setType(mime != null ? mime : "audio/mpeg");
                 share.putExtra(Intent.EXTRA_STREAM, Uri.parse(uriStr));
@@ -455,23 +561,16 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
-        public void saveExportedAudioBase64(String b64, String fileName, String mime) {
-            try {
-                byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
-                File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "TigerBeatsStudio");
-                dir.mkdirs();
-                File out = new File(dir, fileName);
-                try (FileOutputStream fos = new FileOutputStream(out)) {
-                    fos.write(bytes);
-                }
-            } catch (Exception ignored) {}
-        }
+        public String beginExport(String name,String mime,long bytes){return sink.begin(name,mime,bytes);}
+        @JavascriptInterface public boolean appendExport(String id,String data){return sink.append(id,data);}
+        @JavascriptInterface public boolean finishExport(String id,boolean commit){return sink.finish(id,commit);}
 
         @JavascriptInterface
         public boolean setAsDeviceRingtoneBase64(String b64, String title) {
             try {
+                if(b64==null || b64.length()>16777216 || title==null || title.length()>160)return false;
                 byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
-                File out = new File(getExternalFilesDir(Environment.DIRECTORY_RINGTONES), title + ".mp3");
+                File out = new File(getExternalFilesDir(Environment.DIRECTORY_RINGTONES), new File(title).getName() + ".mp3");
                 try (FileOutputStream fos = new FileOutputStream(out)) {
                     fos.write(bytes);
                 }
@@ -482,6 +581,7 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public String searchYouTubeNativeJson(String query) {
+            if(query==null || query.length()>200)return "{\"items\":[]}";
             try {
                 URL u = new URL("https://pipedapi.kavin.rocks/search?q=" + Uri.encode(query) + "&filter=music_songs");
                 HttpURLConnection conn = (HttpURLConnection) u.openConnection();
@@ -490,7 +590,7 @@ public class MainActivity extends AppCompatActivity {
                 try (InputStream in = conn.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                     byte[] buf = new byte[16384];
                     int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    while ((n = in.read(buf)) > 0) { if(out.size()+n>1048576)return "{\"items\":[]}"; out.write(buf,0,n); }
                     return new String(out.toByteArray(), StandardCharsets.UTF_8);
                 }
             } catch (Exception e) { return "{\"items\":[]}"; }
@@ -517,11 +617,13 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void requestDeviceAudioPermission() {
+            runOnUiThread(()->{
             if (Build.VERSION.SDK_INT >= 33) {
                 requestPermissions(new String[]{Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.POST_NOTIFICATIONS}, 4102);
             } else {
-                requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE}, 4102);
+                requestPermissions(Build.VERSION.SDK_INT<=28 ? new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE} : new String[]{Manifest.permission.READ_EXTERNAL_STORAGE}, 4102);
             }
+            });
         }
 
         @JavascriptInterface

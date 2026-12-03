@@ -9,6 +9,8 @@
 <meta name="description" content="MG × Tiger Beats — Legendarious Studio DAW V9.3 Standalone. Production-honest Digital Audio Workstation with an on-device media converter, 4-Band Filter Split Stem Bus, Full Mixer Console, and mastering tools.">
 <title>TigerBeats Studio — Armaco MG Edition (V9.4 Liquid 3D)</title>
 <script src="tailwindcss.js"></script>
+<script src="verification.js"></script>
+<script src="pcm-codecs.js"></script>
 <script src="lame.all.js"></script>
 <script>
 if (typeof tailwind !== "undefined") tailwind.config = {
@@ -737,7 +739,7 @@ html.low-ram-guard *::after {
 }
 </style>
 <link rel="stylesheet" href="studio-liquid.css">
-<link rel="stylesheet" href="youtube-browser.css">
+<link rel="stylesheet" href="youtube-browser.css?v=2">
 <script src="youtube-browser.js" defer></script>
 </head>
 <body class="min-h-screen flex flex-col selection:bg-cyan-500 selection:text-slate-950">
@@ -968,6 +970,14 @@ html.low-ram-guard *::after {
 
 <!-- SCREEN 3: YTMP3-POWERED YOUTUBE SEARCH, LIVE SUGGESTIONS, STREAM & 320KBPS MP3 EXTRACTOR HUB -->
 <section id="v7ScreenYoutube" class="hidden relative z-20 mx-2 mt-2 flex-col gap-3">
+  <section id="ytDestinations" aria-labelledby="ytDestTitle" class="studio-panel rounded-2xl p-5">
+    <p class="mono text-xs tracking-widest">ARMaco MG Edition</p>
+    <h2 id="ytDestTitle" class="font-display text-xl font-bold my-2">YouTube workspace</h2>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <button type="button" id="ytChooseTools" class="daw-btn text-left p-4"><strong>Downloader</strong><br><small id="ytToolsHint">Find your uploads and use local audio tools</small></button>
+      <a id="ytChooseBrowse" href="https://m.youtube.com/" target="_blank" rel="noopener noreferrer" class="daw-btn text-left p-4"><strong>YouTube</strong><br><small>Browse videos on YouTube</small></a>
+    </div>
+  </section>
   <section id="ytWebHub" aria-labelledby="ytWebHeading" hidden>
     <header class="yt-web-heading">
       <span id="ytWebBadge" aria-hidden="true">▶</span>
@@ -1244,7 +1254,7 @@ html.low-ram-guard *::after {
         <polygon points="9.8,8.6 16.2,12 9.8,15.4" fill="url(#v94GradCyan)"/>
         <path d="M6 19.5h12" stroke="#FFD700" stroke-width="1.6" stroke-linecap="round"/>
       </svg>
-      <span>YOUTUBE MP3</span>
+      <span>YOUTUBE</span>
     </button>
     <button type="button" class="v7-nav-tab" data-v7-tab="studio">
       <svg class="v94-tab-svg" viewBox="0 0 24 24" fill="none">
@@ -2552,6 +2562,7 @@ html.low-ram-guard *::after {
     <div id="progTrack" class="w-80 max-w-[80vw] h-2.5 bg-slate-900 rounded-full overflow-hidden border border-cyan-500/35 shadow-inner">
       <div id="progFill" class="h-full bg-gradient-to-r from-cyan-400 via-emerald-400 to-rose-500 transition-all duration-200" style="width:0%"></div>
     </div>
+    <button id="cancelMasterExport" type="button" hidden>Cancel export</button>
     <div id="progMsg" class="mono text-xs text-cyan-200 tracking-wider uppercase">Initializing Waveform Engine…</div>
   </div>
 </div>
@@ -3213,135 +3224,7 @@ function getWorkletBlobUrl() {
 
 /* Direct JS execution of the exact same TruePeakLimiterProcessor algorithm
    Used for deterministic unit tests and if an OfflineAudioContext worklet needs verification */
-function applyTruePeakLimiterJS(buf, ceilingDb = -1.0) {
-  const sr = buf.sampleRate;
-  const n = buf.length;
-  const numCh = buf.numberOfChannels;
-  const inL = buf.getChannelData(0);
-  const inR = numCh > 1 ? buf.getChannelData(1) : inL;
-  const out = new AudioBuffer({ length: n, numberOfChannels: numCh, sampleRate: sr });
-  const outL = out.getChannelData(0);
-  const outR = numCh > 1 ? out.getChannelData(1) : null;
 
-  const p1Taps = new Float32Array([-0.0033, 0.0145, -0.0428, 0.1124, -0.2642, 0.8992, 0.3715, -0.1235, 0.0492, -0.0178, 0.0051, -0.0003]);
-  const p2Taps = new Float32Array([-0.0042, 0.0188, -0.0568, 0.1538, -0.3852, 0.7736, 0.7736, -0.3852, 0.1538, -0.0568, 0.0188, -0.0042]);
-  const p3Taps = new Float32Array([-0.0003, 0.0051, -0.0178, 0.0492, -0.1235, 0.3715, 0.8992, -0.2642, 0.1124, -0.0428, 0.0145, -0.0033]);
-  const norm = t => { let s = 0; for (let i = 0; i < t.length; i++) s += t[i]; for (let i = 0; i < t.length; i++) t[i] /= s; };
-  norm(p1Taps); norm(p2Taps); norm(p3Taps);
-
-  const detect4x = (hist, pos, s) => {
-    hist[pos] = s;
-    let pk = Math.abs(s), v1 = 0, v2 = 0, v3 = 0;
-    for (let k = 0; k < 12; k++) {
-      const h = hist[(pos - k + 16) & 15];
-      v1 += h * p1Taps[k]; v2 += h * p2Taps[k]; v3 += h * p3Taps[k];
-    }
-    const a1 = Math.abs(v1), a2 = Math.abs(v2), a3 = Math.abs(v3);
-    if (a1 > pk) pk = a1; if (a2 > pk) pk = a2; if (a3 > pk) pk = a3;
-    return pk;
-  };
-
-  const ceil = Math.pow(10, ceilingDb / 20);
-  const la = Math.max(16, Math.round(0.002 * sr));
-  const bufSize = 512, mask = bufSize - 1;
-  const delayL = new Float32Array(bufSize);
-  const delayR = new Float32Array(bufSize);
-  const reqGainBuf = new Float32Array(bufSize);
-  reqGainBuf.fill(1.0);
-  let writeIdx = 0, histPos = 0, envGain = 1.0;
-  const histL = new Float32Array(16), histR = new Float32Array(16);
-  const relCoef = Math.exp(-1.0 / (0.050 * sr));
-
-  // Run n + la samples so lookahead latency is compensated in offline files
-  for (let i = 0; i < n + la; i++) {
-    const sL = i < n ? inL[i] : 0;
-    const sR = i < n ? inR[i] : 0;
-    histPos = (histPos + 1) & 15;
-    const tpL = detect4x(histL, histPos, sL);
-    const tpR = detect4x(histR, histPos, sR);
-    const tp = tpL > tpR ? tpL : tpR;
-    const reqG = tp > ceil ? (ceil / tp) : 1.0;
-
-    const wIdx = writeIdx;
-    delayL[wIdx] = sL;
-    delayR[wIdx] = sR;
-    reqGainBuf[wIdx] = reqG;
-    const rIdx = (wIdx - la + bufSize) & mask;
-    writeIdx = (wIdx + 1) & mask;
-
-    let minReq = reqGainBuf[rIdx];
-    if (reqG < minReq) minReq = reqG;
-    const m1 = reqGainBuf[(rIdx + (la >> 2)) & mask];
-    const m2 = reqGainBuf[(rIdx + (la >> 1)) & mask];
-    const m3 = reqGainBuf[(rIdx + ((la * 3) >> 2)) & mask];
-    if (m1 < minReq) minReq = m1;
-    if (m2 < minReq) minReq = m2;
-    if (m3 < minReq) minReq = m3;
-
-    if (minReq < envGain) {
-      const maxDrop = Math.max(0.0001, (envGain - minReq) * 0.25);
-      envGain = Math.max(minReq, envGain - maxDrop);
-    } else {
-      envGain = minReq + relCoef * (envGain - minReq);
-    }
-    const readReq = reqGainBuf[rIdx];
-    if (envGain > readReq) envGain = readReq;
-
-    if (i >= la) {
-      const outIdx = i - la;
-      let yL = delayL[rIdx] * envGain;
-      let yR = delayR[rIdx] * envGain;
-      if (yL > ceil) yL = ceil; else if (yL < -ceil) yL = -ceil;
-      if (yR > ceil) yR = ceil; else if (yR < -ceil) yR = -ceil;
-      outL[outIdx] = yL;
-      if (outR) outR[outIdx] = yR;
-    }
-  }
-  // Second-stage inter-sample true-peak verification & micro-trim so 4x oversampled true peak never exceeds ceilingDb
-  const postTpDb = measureTruePeakDbTP(out);
-  if (postTpDb > ceilingDb) {
-    const trimLin = Math.pow(10, (ceilingDb - postTpDb - 0.01) / 20);
-    for (let c = 0; c < numCh; c++) {
-      const ch = out.getChannelData(c);
-      for (let i = 0; i < n; i++) ch[i] *= trimLin;
-    }
-  }
-  return out;
-}
-
-/* Measure 4x Oversampled True Peak (dBTP) of an AudioBuffer */
-function measureTruePeakDbTP(buf) {
-  if (!buf) return -120;
-  const p1Taps = new Float32Array([-0.0033, 0.0145, -0.0428, 0.1124, -0.2642, 0.8992, 0.3715, -0.1235, 0.0492, -0.0178, 0.0051, -0.0003]);
-  const p2Taps = new Float32Array([-0.0042, 0.0188, -0.0568, 0.1538, -0.3852, 0.7736, 0.7736, -0.3852, 0.1538, -0.0568, 0.0188, -0.0042]);
-  const p3Taps = new Float32Array([-0.0003, 0.0051, -0.0178, 0.0492, -0.1235, 0.3715, 0.8992, -0.2642, 0.1124, -0.0428, 0.0145, -0.0033]);
-  const norm = t => { let s = 0; for (let i = 0; i < t.length; i++) s += t[i]; for (let i = 0; i < t.length; i++) t[i] /= s; };
-  norm(p1Taps); norm(p2Taps); norm(p3Taps);
-
-  let maxTp = 0;
-  for (let c = 0; c < buf.numberOfChannels; c++) {
-    const ch = buf.getChannelData(c);
-    const hist = new Float32Array(16);
-    let pos = 0;
-    for (let i = 0; i < ch.length; i++) {
-      pos = (pos + 1) & 15;
-      const s = ch[i];
-      hist[pos] = s;
-      const a0 = Math.abs(s);
-      if (a0 > maxTp) maxTp = a0;
-      let v1 = 0, v2 = 0, v3 = 0;
-      for (let k = 0; k < 12; k++) {
-        const h = hist[(pos - k + 16) & 15];
-        v1 += h * p1Taps[k]; v2 += h * p2Taps[k]; v3 += h * p3Taps[k];
-      }
-      const a1 = Math.abs(v1), a2 = Math.abs(v2), a3 = Math.abs(v3);
-      if (a1 > maxTp) maxTp = a1;
-      if (a2 > maxTp) maxTp = a2;
-      if (a3 > maxTp) maxTp = a3;
-    }
-  }
-  return linToDb(maxTp);
-}
 
 /* ============================================================================
  * GLOBAL STUDIO STATE (S)
@@ -5192,7 +5075,7 @@ function normalizeCurrentTrack() {
 /* ============================================================================
  * OFFLINE DSP RENDERING (IDENTICAL TOPOLOGY + TRUE-PEAK LIMITER AUDIOWORKLET)
  * ============================================================================ */
-async function renderProcessedBufferOffline(sourceBuf, includeDsp = true, targetSr = null) {
+async function renderProcessedBufferOffline(sourceBuf, includeDsp = true, targetSr = null, verify = null) {
   if (!sourceBuf) return null;
   if (S.limiterFailed) {
     throw new Error('True-Peak Limiter AudioWorklet unavailable — export disabled');
@@ -5214,12 +5097,15 @@ async function renderProcessedBufferOffline(sourceBuf, includeDsp = true, target
 
   const src = octx.createBufferSource();
   // Stereo buffer at sourceBuf.sampleRate (OfflineAudioContext resamples cleanly if targetSr differs)
+  if (sourceBuf.numberOfChannels === 2) src.buffer = sourceBuf;
+  else {
   const stereoIn = octx.createBuffer(2, sourceBuf.length, sourceBuf.sampleRate);
   stereoIn.getChannelData(0).set(sourceBuf.getChannelData(0));
   stereoIn.getChannelData(1).set(
     sourceBuf.numberOfChannels > 1 ? sourceBuf.getChannelData(1) : sourceBuf.getChannelData(0)
   );
   src.buffer = stereoIn;
+  }
 
   if (includeDsp) {
     const graph = buildDspGraphOnContext(octx, false);
@@ -5241,6 +5127,8 @@ async function renderProcessedBufferOffline(sourceBuf, includeDsp = true, target
 
   src.start(0);
   let rendered = await octx.startRendering();
+
+  if (verify) return verify(rendered,workletLoadedOffline);
 
   // If OfflineAudioContext did not run the worklet (or to compensate the 2ms lookahead and guarantee 0 samples > -1.0 dBTP),
   // run the exact TruePeakLimiter pass if any sample/inter-sample peak exceeds -1.0 dBTP
@@ -7207,229 +7095,10 @@ $('variantReopen').addEventListener('click', showVariantPanel);
  *  - OGG/Opus & AAC/M4A via WebCodecs AudioEncoder (with explicit Unsupported UI)
  *  - Estimated File Size before download
  * ============================================================================ */
-function str2bytes(s) {
-  const b = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 0xff;
-  return b;
-}
-
-/* Encode WAV (16-bit gets TPDF Dither per Principle 3; strictly capped at -1.0 dBTP) */
-function encodeWAV(buf, bitDepth = 16) {
-  const numCh = Math.min(2, buf.numberOfChannels);
-  const sr = buf.sampleRate, len = buf.length;
-  const bytesPer = bitDepth / 8, dataSize = len * numCh * bytesPer;
-  const blockAlign = numCh * bytesPer, byteRate = sr * blockAlign;
-  const info = [
-    ['IART', 'MG Studio DAW V6.0'],
-    ['INAM', S.trackTitle || 'Master Export'],
-    ['ICOP', '© MG. All Rights Reserved.']
-  ];
-  let infoSize = 4;
-  const infoChunks = info.map(([id, val]) => {
-    const v = str2bytes(val + '\0'); const pad = v.length % 2;
-    infoSize += 8 + v.length + pad; return { id, v, pad };
-  });
-  const total = 12 + 24 + (8 + infoSize) + 8 + dataSize;
-  const ab = new ArrayBuffer(total);
-  const dv = new DataView(ab);
-  let o = 0;
-  const wStr = s => { for (let i = 0; i < s.length; i++) dv.setUint8(o++, s.charCodeAt(i)); };
-  const wU32 = v => { dv.setUint32(o, v, true); o += 4; };
-  const wU16 = v => { dv.setUint16(o, v, true); o += 2; };
-  wStr('RIFF'); wU32(total - 8); wStr('WAVE');
-  wStr('fmt '); wU32(16); wU16(1); wU16(numCh); wU32(sr); wU32(byteRate); wU16(blockAlign); wU16(bitDepth);
-  wStr('LIST'); wU32(infoSize); wStr('INFO');
-  for (const c of infoChunks) {
-    wStr(c.id); wU32(c.v.length);
-    for (let i = 0; i < c.v.length; i++) dv.setUint8(o++, c.v[i]);
-    if (c.pad) dv.setUint8(o++, 0);
-  }
-  wStr('data'); wU32(dataSize);
-  const chans = [];
-  for (let c = 0; c < numCh; c++) chans.push(buf.getChannelData(c));
-  const maxVal = bitDepth === 24 ? 0x7FFFFF : 0x7FFF;
-  const minVal = bitDepth === 24 ? -0x800000 : -0x8000;
-  // Deterministic PRNG for 16-bit TPDF Dither (r1 - r2)
-  let rngState = 0x13579BDF;
-  const nextRand = () => {
-    rngState = (Math.imul(rngState, 1664525) + 1013904223) >>> 0;
-    return rngState / 4294967296;
-  };
-
-  for (let i = 0; i < len; i++) {
-    for (let c = 0; c < numCh; c++) {
-      let s = clamp(chans[c][i], -LIMITER_CEILING_LIN, LIMITER_CEILING_LIN);
-      if (bitDepth === 16) {
-        // Triangular Probability Density Function (TPDF) Dither of 1 LSB peak-to-peak
-        const tpdf = (nextRand() - nextRand()) / 32768.0;
-        s = clamp(s + tpdf, -LIMITER_CEILING_LIN, LIMITER_CEILING_LIN);
-      }
-      let v = Math.round(s < 0 ? s * -minVal : s * maxVal);
-      v = clamp(v, minVal, maxVal);
-      if (bitDepth === 24) {
-        dv.setUint8(o++, v & 0xff); dv.setUint8(o++, (v >> 8) & 0xff); dv.setUint8(o++, (v >> 16) & 0xff);
-      } else {
-        dv.setInt16(o, v, true); o += 2;
-      }
-    }
-  }
-  return new Blob([ab], { type: 'audio/wav' });
-}
-
-/* Inlined Pure-JS Lossless FLAC Encoder (flac.js fallback per P0.6)
-   Writes valid RFC 9639 / native FLAC bitstream with CRC-8 & CRC-16 frame checksums */
-const FlacJsEncoder = {
-  crc8Table: (() => {
-    const t = new Uint8Array(256);
-    for (let i = 0; i < 256; i++) {
-      let c = i;
-      for (let k = 0; k < 8; k++) c = (c & 0x80) ? ((c << 1) ^ 0x07) & 0xff : (c << 1) & 0xff;
-      t[i] = c;
-    }
-    return t;
-  })(),
-  crc16Table: (() => {
-    const t = new Uint16Array(256);
-    for (let i = 0; i < 256; i++) {
-      let c = i << 8;
-      for (let k = 0; k < 8; k++) c = (c & 0x8000) ? ((c << 1) ^ 0x8005) & 0xffff : (c << 1) & 0xffff;
-      t[i] = c;
-    }
-    return t;
-  })(),
-  crc8(bytes, len) {
-    let crc = 0;
-    for (let i = 0; i < len; i++) crc = this.crc8Table[crc ^ bytes[i]];
-    return crc;
-  },
-  crc16(bytes, len) {
-    let crc = 0;
-    for (let i = 0; i < len; i++) crc = ((crc << 8) & 0xffff) ^ this.crc16Table[(crc >> 8) ^ bytes[i]];
-    return crc;
-  },
-  writeUtf8Uint(val) {
-    if (val < 0x80) return [val];
-    if (val < 0x800) return [0xC0 | (val >> 6), 0x80 | (val & 0x3F)];
-    if (val < 0x10000) return [0xE0 | (val >> 12), 0x80 | ((val >> 6) & 0x3F), 0x80 | (val & 0x3F)];
-    return [0xF0 | (val >> 18), 0x80 | ((val >> 12) & 0x3F), 0x80 | ((val >> 6) & 0x3F), 0x80 | (val & 0x3F)];
-  },
-  encodeFLAC(audioBuffer) {
-    const sr = audioBuffer.sampleRate;
-    const numCh = Math.min(2, audioBuffer.numberOfChannels);
-    const totalSamples = audioBuffer.length;
-    const blockSize = 4096;
-    const chL = audioBuffer.getChannelData(0);
-    const chR = numCh > 1 ? audioBuffer.getChannelData(1) : chL;
-
-    const chunks = [];
-    // 1. Magic "fLaC" + STREAMINFO Metadata Block (last=1, type=0, length=34)
-    const header = new Uint8Array(42);
-    header[0] = 0x66; header[1] = 0x4C; header[2] = 0x61; header[3] = 0x43; // "fLaC"
-    header[4] = 0x80; // Last metadata block + type 0 (STREAMINFO)
-    header[5] = 0x00; header[6] = 0x00; header[7] = 34;
-    // Min/Max block size = 4096
-    header[8] = (blockSize >> 8) & 0xff; header[9] = blockSize & 0xff;
-    header[10] = (blockSize >> 8) & 0xff; header[11] = blockSize & 0xff;
-    // Sample rate (20 bits), channels-1 (3 bits), bps-1=15 (5 bits), totalSamples (36 bits)
-    header[18] = (sr >> 12) & 0xff;
-    header[19] = (sr >> 4) & 0xff;
-    header[20] = ((sr & 0x0f) << 4) | (((numCh - 1) & 0x07) << 1) | ((15 >> 4) & 0x01);
-    header[21] = ((15 & 0x0f) << 4) | (Math.floor(totalSamples / 4294967296) & 0x0f);
-    header[22] = (totalSamples >>> 24) & 0xff;
-    header[23] = (totalSamples >>> 16) & 0xff;
-    header[24] = (totalSamples >>> 8) & 0xff;
-    header[25] = totalSamples & 0xff;
-    chunks.push(header);
-
-    // Encode each block as a Verbatim Subframe with CRC-8 & CRC-16
-    let frameIndex = 0;
-    for (let offset = 0; offset < totalSamples; offset += blockSize) {
-      const n = Math.min(blockSize, totalSamples - offset);
-      const utf8Frame = this.writeUtf8Uint(frameIndex++);
-      // Frame header: sync (0xFFF8), blockSize code 0x07 (16-bit at end of header), sr code 0x0C (16-bit at end)
-      const fh = [
-        0xFF, 0xF8,
-        0x7C, // bsCode=7 (16-bit bs-1), srCode=12 (16-bit Hz)
-        ((numCh - 1) << 4) | 0x08, // ch assignment, sample size = 16-bit (code 4 -> 0b1000)
-        ...utf8Frame,
-        ((n - 1) >> 8) & 0xff, (n - 1) & 0xff,
-        (sr >> 8) & 0xff, sr & 0xff
-      ];
-      const fhArr = new Uint8Array(fh.length + 1);
-      fhArr.set(fh);
-      fhArr[fh.length] = this.crc8(fhArr, fh.length);
-
-      // Subframes: 1 byte header (0x02 = Verbatim subframe, 0 wasted bits) + n * 2 bytes big-endian 16-bit PCM per channel
-      const frameBodyLen = fhArr.length + numCh * (1 + n * 2) + 2;
-      const frameBuf = new Uint8Array(frameBodyLen);
-      frameBuf.set(fhArr, 0);
-      let pos = fhArr.length;
-
-      for (let c = 0; c < numCh; c++) {
-        frameBuf[pos++] = 0x02; // SUBFRAME_VERBATIM
-        const srcCh = c === 0 ? chL : chR;
-        for (let i = 0; i < n; i++) {
-          const s = clamp(srcCh[offset + i], -LIMITER_CEILING_LIN, LIMITER_CEILING_LIN);
-          const pcm = clamp(Math.round(s < 0 ? s * 32768 : s * 32767), -32768, 32767);
-          frameBuf[pos++] = (pcm >> 8) & 0xff;
-          frameBuf[pos++] = pcm & 0xff;
-        }
-      }
-      const crc16Val = this.crc16(frameBuf, pos);
-      frameBuf[pos++] = (crc16Val >> 8) & 0xff;
-      frameBuf[pos++] = crc16Val & 0xff;
-      chunks.push(frameBuf);
-    }
-    return new Blob(chunks, { type: 'audio/flac' });
-  }
-};
+function encodeWAV(buf, depth) { return pcmWav(buf, depth, S.trackTitle || 'Master Export'); }
 window.FlacJsEncoder = FlacJsEncoder;
 
 /* Encode FLAC at source sample rate via WebCodecs AudioEncoder with flac.js fallback (P0.6) */
-async function encodeFLACBuffer(audioBuffer) {
-  const sr = audioBuffer.sampleRate;
-  const numCh = Math.min(2, audioBuffer.numberOfChannels);
-  const len = audioBuffer.length;
-  const chL = audioBuffer.getChannelData(0);
-  const chR = numCh > 1 ? audioBuffer.getChannelData(1) : chL;
-
-  if (typeof AudioEncoder !== 'undefined') {
-    try {
-      const cfg = { codec: 'flac', sampleRate: sr, numberOfChannels: numCh };
-      const sup = await AudioEncoder.isConfigSupported(cfg);
-      if (sup && sup.supported) {
-        const chunks = [];
-        const enc = new AudioEncoder({
-          output: c => { const b = new Uint8Array(c.byteLength); c.copyTo(b); chunks.push(b); },
-          error: e => console.warn('WebCodecs FLAC error:', e)
-        });
-        enc.configure(cfg);
-        const BLOCK = 4096;
-        for (let i = 0; i < len; i += BLOCK) {
-          const actual = Math.min(BLOCK, len - i);
-          const planar = new Float32Array(actual * numCh);
-          planar.set(chL.subarray(i, i + actual), 0);
-          if (numCh > 1) planar.set(chR.subarray(i, i + actual), actual);
-          const ad = new AudioData({
-            format: 'f32-planar', sampleRate: sr, numberOfFrames: actual,
-            numberOfChannels: numCh, timestamp: Math.round((i / sr) * 1e6), data: planar
-          });
-          enc.encode(ad); ad.close();
-        }
-        await enc.flush(); enc.close();
-        if (chunks.length > 0) return new Blob(chunks, { type: 'audio/flac' });
-      }
-    } catch (e) {
-      console.warn('WebCodecs FLAC fallback to flac.js:', e);
-    }
-  }
-
-  if (window.FlacJsEncoder) {
-    return window.FlacJsEncoder.encodeFLAC(audioBuffer);
-  }
-  throw new Error('FLAC unsupported on this browser');
-}
-
 /* Encode MP3 at source sample rate via LAME.js (P0.6) */
 async function encodeMP3Buffer(audioBuffer, kbps = 320, onProgress = null) {
   const sr = audioBuffer.sampleRate;
@@ -7472,67 +7141,11 @@ async function encodeMP3Buffer(audioBuffer, kbps = 320, onProgress = null) {
   throw new Error('MP3 encoder unsupported or offline on this browser');
 }
 
-/* Encode OGG/Opus or AAC/M4A via WebCodecs (P2.12 — never silently substitute WAV) */
-async function encodeWebCodecsCompressed(audioBuffer, format, kbps = 256) {
-  if (typeof AudioEncoder === 'undefined') {
-    throw new Error(`${format.toUpperCase()} unsupported on this browser`);
-  }
-  const sr = audioBuffer.sampleRate;
-  const numCh = Math.min(2, audioBuffer.numberOfChannels);
-  const codecStr = format === 'opus' ? 'opus' : 'mp4a.40.2';
-  const cfg = { codec: codecStr, sampleRate: sr, numberOfChannels: numCh, bitrate: kbps * 1000 };
-  const sup = await AudioEncoder.isConfigSupported(cfg);
-  if (!sup || !sup.supported) {
-    throw new Error(`${format.toUpperCase()} unsupported on this browser`);
-  }
-  const len = audioBuffer.length;
-  const chL = audioBuffer.getChannelData(0);
-  const chR = numCh > 1 ? audioBuffer.getChannelData(1) : chL;
-  const chunks = [];
-  const enc = new AudioEncoder({
-    output: c => { const b = new Uint8Array(c.byteLength); c.copyTo(b); chunks.push(b); },
-    error: e => { throw e; }
-  });
-  enc.configure(cfg);
-  const BLOCK = 4096;
-  for (let i = 0; i < len; i += BLOCK) {
-    const actual = Math.min(BLOCK, len - i);
-    const planar = new Float32Array(actual * numCh);
-    planar.set(chL.subarray(i, i + actual), 0);
-    if (numCh > 1) planar.set(chR.subarray(i, i + actual), actual);
-    const ad = new AudioData({
-      format: 'f32-planar', sampleRate: sr, numberOfFrames: actual,
-      numberOfChannels: numCh, timestamp: Math.round((i / sr) * 1e6), data: planar
-    });
-    enc.encode(ad); ad.close();
-  }
-  await enc.flush(); enc.close();
-  if (!chunks.length) throw new Error(`${format.toUpperCase()} unsupported on this browser`);
-  return new Blob(chunks, { type: format === 'opus' ? 'audio/ogg' : 'audio/mp4' });
-}
-
-/* Probe Browser Codec Support for FLAC, Opus, AAC & MP3 */
 async function probeBrowserCodecSupport() {
-  S.codecSupport.wav16 = true;
-  S.codecSupport.wav24 = true;
-  S.codecSupport.mp3 = typeof window.lamejs !== 'undefined';
-  S.codecSupport.flac = Boolean(window.FlacJsEncoder);
-  S.codecSupport.opus = false;
-  S.codecSupport.aac = false;
-
-  if (typeof AudioEncoder !== 'undefined') {
-    try {
-      const flacSup = await AudioEncoder.isConfigSupported({ codec: 'flac', sampleRate: 48000, numberOfChannels: 2 });
-      if (flacSup && flacSup.supported) S.codecSupport.flac = true;
-    } catch (e) {}
-    try {
-      const opusSup = await AudioEncoder.isConfigSupported({ codec: 'opus', sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 });
-      if (opusSup && opusSup.supported) S.codecSupport.opus = true;
-    } catch (e) {}
-    try {
-      const aacSup = await AudioEncoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 });
-      if (aacSup && aacSup.supported) S.codecSupport.aac = true;
-    } catch (e) {}
+  Object.assign(S.codecSupport, {wav16:true, wav24:true, flac:true, mp3:!!window.lamejs,
+    opus:false, aac:false});
+  for(const [fmt,codec] of [['opus','opus'],['aac','mp4a.40.2']]){
+    try { S.codecSupport[fmt]=(await AudioEncoder.isConfigSupported({codec,sampleRate:S.projectSampleRate||48000,numberOfChannels:2,bitrate:192000})).supported; } catch (_) {}
   }
 }
 
@@ -7642,20 +7255,25 @@ $('exportFormatSel').addEventListener('change', updateExportModalDetails);
 $('exportBitrateSel').addEventListener('change', updateExportModalDetails);
 $('exportSelectionOnly').addEventListener('change', updateExportModalDetails);
 
-function triggerBlobDownload(blob, filename) {
+function triggerBlobDownload(blob, filename, job=null) {
   if (typeof completeStudioQuest === 'function') completeStudioQuest('q_export');
   // If running inside Android APK WebView with AndroidBridge, save directly to Downloads/TigerBeatsStudio
-  if (window.AndroidBridge && typeof window.AndroidBridge.saveExportedAudioBase64 === 'function') {
-    const reader = new FileReader();
-    reader.onloadend = () => {
+  if (window.AndroidBridge?.beginExport) {
+    return (async()=>{
+      const bridge=window.AndroidBridge;
+      const id=bridge.beginExport(filename,blob.type || 'application/octet-stream',blob.size);
+      if (!id) throw Error('Cannot create file in Downloads. Check storage and permissions.');
       try {
-        const b64 = String(reader.result || '').split(',')[1] || '';
-        window.AndroidBridge.saveExportedAudioBase64(b64, filename, blob.type || 'audio/wav');
-      } catch (e) {
-        console.warn('AndroidBridge save fallback:', e);
-      }
-    };
-    reader.readAsDataURL(blob);
+        for(let pos=0;pos<blob.size;pos+=98304){
+          if(job?.cancelled)throw Error("Export cancelled");
+          const bytes=new Uint8Array(await blob.slice(pos,pos+98304).arrayBuffer());
+          let text='';
+          for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));
+          if(!bridge.appendExport(id,btoa(text)))throw Error('Could not write to Downloads.');
+        }
+        if(!bridge.finishExport(id,true))throw Error('Could not finalize file in Downloads.');
+      }catch(e){bridge.finishExport(id,false);throw e;}
+    })();
   }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -7690,6 +7308,8 @@ $('btnDownloadTimestamps').addEventListener('click', () => {
   toast('⤓ Downloaded Segment Timestamps (.txt)');
 });
 
+let exportSequence=0, exportJob=null;
+$('cancelMasterExport').onclick=()=>{if(exportJob){exportJob.cancelled=true;exportJob.worker?.terminate();exportJob.abort?.();setProgress(0,'Cancelling…');}};
 async function executeMasterExport(overrideFormat = null, overrideBitrate = null) {
   if (!S.workingBuf) { toast('No audio loaded to export', 'err'); return; }
   if (S.limiterFailed) {
@@ -7706,73 +7326,69 @@ async function executeMasterExport(overrideFormat = null, overrideBitrate = null
     return;
   }
 
-  closeExportModal();
-  showProgress(`RENDERING ${fmt.toUpperCase()} MASTER (−1.0 dBTP)`);
-
+  if (exportJob || !['wav16','wav24','mp3','flac','opus','aac'].includes(fmt)) return false;
+  const job = exportJob = {id: ++exportSequence, cancelled:false, stage:'PREPARING'};
+  const cancel = $('cancelMasterExport');
+  const stage = (name, text) => { job.stage=name; setProgress(0,text); };
   try {
-    setProgress(15, 'Preparing timeline audio buffer…');
-    await sleep(15);
-    let sourceBuf = S.workingBuf;
+    const title = S.trackTitle || 'Master';
+    const rate = S.projectSampleRate, dsp = includeDsp && !S.bypassAb;
+    closeExportModal(); showProgress('EXPORT MASTER'); cancel.hidden=false;
+    let input=S.workingBuf;
     if (selOnly) {
-      const { s0, s1 } = getSelectionSamples(sourceBuf);
-      if (s1 - s0 > 128) sourceBuf = sliceAudioBuffer(sourceBuf, s0, s1);
+      const {s0,s1}=getSelectionSamples(input);
+      if (s1 <= s0) throw Error('Select an audio range first.');
+      input=sliceAudioBuffer(input,s0,s1);
     }
-
-    setProgress(45, 'Rendering OfflineAudioContext + 4× True-Peak Limiter…');
-    const renderedBuf = await renderProcessedBufferOffline(sourceBuf, includeDsp && !S.bypassAb, S.projectSampleRate);
-
-    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-    const cleanName = (S.trackTitle || 'Master').replace(/[^a-zA-Z0-9_-]/g, '_');
-
-    if (fmt === 'mp3') {
-      setProgress(70, `Encoding MP3 @ ${kbps} kbps (${renderedBuf.sampleRate} Hz)…`);
-      await sleep(15);
-      const blob = await encodeMP3Buffer(renderedBuf, kbps, pct => setProgress(70 + Math.round(pct * 0.25), `Encoding MP3 (${kbps} kbps)…`));
-      setProgress(100, 'Complete!');
-      await sleep(120);
-      hideProgress();
-      triggerBlobDownload(blob, `MG_${cleanName}_${kbps}kbps_${stamp}.mp3`);
-      toast(`⤓ Exported MP3 (${kbps} kbps @ ${renderedBuf.sampleRate} Hz · −1.0 dBTP)`);
-      celebrate();
-    } else if (fmt === 'flac') {
-      setProgress(75, `Encoding Lossless FLAC @ ${renderedBuf.sampleRate} Hz…`);
-      await sleep(15);
-      const blob = await encodeFLACBuffer(renderedBuf);
-      setProgress(100, 'Complete!');
-      await sleep(120);
-      hideProgress();
-      triggerBlobDownload(blob, `MG_${cleanName}_${renderedBuf.sampleRate}Hz_${stamp}.flac`);
-      toast(`⤓ Exported Lossless FLAC (@ ${renderedBuf.sampleRate} Hz · −1.0 dBTP)`);
-      celebrate();
-    } else if (fmt === 'opus' || fmt === 'aac') {
-      setProgress(75, `Encoding ${fmt.toUpperCase()} via WebCodecs…`);
-      await sleep(15);
-      const blob = await encodeWebCodecsCompressed(renderedBuf, fmt, kbps);
-      const ext = fmt === 'opus' ? 'ogg' : 'm4a';
-      setProgress(100, 'Complete!');
-      await sleep(120);
-      hideProgress();
-      triggerBlobDownload(blob, `MG_${cleanName}_${kbps}kbps_${stamp}.${ext}`);
-      toast(`⤓ Exported ${fmt.toUpperCase()} Master (−1.0 dBTP)`);
-      celebrate();
-    } else {
-      const bits = fmt === 'wav24' ? 24 : 16;
-      setProgress(75, `Encoding ${bits}-bit PCM WAV ${bits === 16 ? '+ TPDF Dither' : ''}…`);
-      await sleep(15);
-      const blob = encodeWAV(renderedBuf, bits);
-      setProgress(100, 'Complete!');
-      await sleep(120);
-      hideProgress();
-      triggerBlobDownload(blob, `MG_${cleanName}_${bits}bit_${renderedBuf.sampleRate}Hz_${stamp}.wav`);
-      toast(`⤓ Exported WAV (${bits}-bit @ ${renderedBuf.sampleRate} Hz · −1.0 dBTP)`);
-      celebrate();
-    }
-    return true;
-  } catch (err) {
-    hideProgress();
-    console.error(err);
-    toast('Export error: ' + err.message, 'err');
-  }
+    const frames=Math.round(input.duration*rate);
+    if(!Number.isSafeInteger(frames) || frames<=0)throw Error('Invalid project duration or rate.');
+    if(fmt.startsWith('wav') && frames*2*(fmt==='wav24'?3:2)+1024>=0xffffffff)
+      throw Error('This selection exceeds the RIFF/WAV file size limit. Select a shorter range.');
+    stage('DSP_RENDER','Rendering master…');
+    const audio=await renderProcessedBufferOffline(input,dsp,rate,(rendered,loaded)=>{
+      if(job.cancelled) throw Error('Export cancelled');
+      stage('VERIFYING','Verifying master peaks…');
+      return new Promise((resolve,reject)=>{
+        const w=job.worker=new Worker('verify-worker.js');
+        job.abort=()=>reject(Error('Export cancelled'));
+        w.onerror=()=>reject(Error('Verification worker failed'));
+        w.onmessage=({data:m})=>{
+          if(job.cancelled || m.id!==job.id)return;
+          w.terminate();job.worker=null;
+          if(m.error){reject(Error(m.error));return;}
+          resolve({sampleRate:m.sr,length:m.channels[0].length,numberOfChannels:m.channels.length,getChannelData:c=>m.channels[c]});
+        };
+        // AudioBuffer storage belongs to the graph. Transfer only dedicated copies.
+        const channels=Array.from({length:rendered.numberOfChannels},(_,c)=>rendered.getChannelData(c).slice());
+        w.postMessage({id:job.id,sr:rendered.sampleRate,channels,loaded},channels.map(c=>c.buffer));
+      });
+    });
+    if (job.cancelled) return false;
+    stage('ENCODING','Starting encoder…');
+    const blob=await new Promise((resolve,reject)=>{
+      const w=job.worker=new Worker('export-worker.js');
+      job.abort=()=>reject(Error('Export cancelled'));
+      w.onerror=()=>reject(Error('Encoder failed to load. Try again.'));
+      w.onmessage=({data:m})=>{
+        if (m.id!==job.id || job.cancelled) return;
+        try {
+          if (m.error) {reject(Error(m.error)); return;}
+          if (m.blob) {resolve(m.blob);return;}
+          setProgress(100*m.offset/audio.length,'Encoding '+fmt.toUpperCase());
+          const channels=Array.from({length:audio.numberOfChannels},(_,c)=>
+            audio.getChannelData(c).slice(m.offset,m.offset+36864));
+          w.postMessage({channels,id:job.id},channels.map(x=>x.buffer));
+        } catch(e){reject(e);}
+      };
+      w.postMessage({id:job.id,fmt,kbps,title,frames:audio.length,sr:audio.sampleRate,n:audio.numberOfChannels});
+    });
+    stage('FINALIZING','Saving export…');
+    const ext={wav16:'wav',wav24:'wav',opus:'ogg',aac:'m4a'}[fmt] || fmt;
+    const name='MG_'+title.replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,80)+'_'+Date.now()+'.'+ext;
+    await triggerBlobDownload(blob,name,job);
+    toast('Export handed off: '+name); job.stage='COMPLETE';return true;
+  } catch(e){job.stage=job.cancelled?'CANCELLED':'FAILED';toast(job.cancelled?'Export cancelled':e.message,'err');return false;}
+  finally {job.worker?.terminate();cancel.hidden=true;hideProgress();exportJob=null;}
 }
 
 $('btnRenderDownload').addEventListener('click', () => executeMasterExport());
@@ -9971,7 +9587,11 @@ function hasNativeYouTubeConverter() {
   return typeof window.AndroidBridge?.startNativeConversion === 'function';
 }
 
-function switchV7Screen(tabName) {
+function switchV7Screen(tabName, youtubeMenu = false) {
+  if (tabName === 'youtube') {
+    $('v7ScreenYoutube').toggleAttribute('data-menu', youtubeMenu);
+    if (youtubeMenu) window.TigerBeatsYouTube?.leave();
+  }
   if (tabName !== 'youtube') window.TigerBeatsYouTube?.leave();
   v7ActiveTab = tabName;
   const p = $('v7ScreenPlayer');
@@ -10565,10 +10185,10 @@ function renderV7YoutubeCards(items) {
     const targetUrl = item.directAudioUrl || ('https://www.youtube.com/watch?v=' + item.ytId);
     card.innerHTML = `
       <div class="flex items-center gap-3 min-w-0">
-        <img src="${thumbUrl}" alt="" class="w-20 h-12 object-cover rounded-lg border border-slate-700 shrink-0 bg-slate-950">
+        <img alt="" class="w-20 h-12 object-cover rounded-lg border border-slate-700 shrink-0 bg-slate-950">
         <div class="min-w-0 flex-1">
-          <div class="text-xs font-bold text-white line-clamp-2">${item.title}</div>
-          <div class="text-[10px] mono text-slate-400 truncate mt-0.5">${item.author || 'YouTube'} · ${item.dur || 'Audio'}</div>
+          <div class="text-xs font-bold text-white line-clamp-2" data-title></div>
+          <div class="text-[10px] mono text-slate-400 truncate mt-0.5" data-author></div>
         </div>
       </div>
       <div class="flex items-center gap-2 pt-1 border-t border-slate-800/80">
@@ -10577,6 +10197,9 @@ function renderV7YoutubeCards(items) {
         <button type="button" class="daw-btn daw-btn-gold flex-1 py-1.5 text-[11px] font-bold" data-yt-mp4="1">🎬 MP4</button>
       </div>
     `;
+    if (/^https:\/\//i.test(thumbUrl)) card.querySelector('img').src=thumbUrl;
+    card.querySelector('[data-title]').textContent=item.title || '';
+    card.querySelector('[data-author]').textContent=(item.author || 'YouTube')+' · '+(item.dur || 'Audio');
     card.querySelector('[data-yt-play]').addEventListener('click', async () => {
       if (typeof window.__v94StreamAndPlayImmediately === 'function') {
         await window.__v94StreamAndPlayImmediately(targetUrl, item);
@@ -10749,7 +10372,7 @@ function initV7FlagshipApp() {
 
   // Wire 4-tab bottom navigation
   document.querySelectorAll('[data-v7-tab]').forEach(btn => {
-    btn.addEventListener('click', () => switchV7Screen(btn.dataset.v7Tab));
+    btn.addEventListener('click', () => switchV7Screen(btn.dataset.v7Tab, btn.dataset.v7Tab === 'youtube'));
   });
 
   // Wire Mini-Player
@@ -10969,7 +10592,8 @@ function renderV7YtSuggestDropdown() {
     li.className = `px-3 py-2 rounded-lg cursor-pointer flex items-center justify-between transition-colors ${
       isAct ? 'bg-sky-500/25 text-sky-200 font-bold' : 'hover:bg-slate-800/90 text-slate-200'
     }`;
-    li.innerHTML = `<span>🔍 ${kw}</span><span class="text-[10px] text-slate-400">YouTube Suggest</span>`;
+    li.innerHTML = `<span></span><span class="text-[10px] text-slate-400">YouTube Suggest</span>`;
+    li.firstElementChild.textContent='🔍 '+kw;
     li.addEventListener('mousedown', e => {
       e.preventDefault();
       if ($('v7YtInput')) $('v7YtInput').value = kw;
@@ -10982,33 +10606,19 @@ function renderV7YtSuggestDropdown() {
   listEl.classList.remove('hidden');
 }
 
-function fetchYtmp3LiveSuggestions(queryStr) {
-  const q = (queryStr || '').trim();
-  if (!q || /^https?:\/\//i.test(q)) {
-    v7YtSuggestKeywords = [];
-    renderV7YtSuggestDropdown();
-    return;
-  }
-  // Exact JSONP mechanism extracted from ytmp3.yt/theme/assets/script-BmLI6mIP.js
-  const cbName = 'suggest_' + Math.round(1e5 * Math.random());
-  const scriptEl = document.createElement('script');
-  scriptEl.src = `https://suggestqueries.google.com/complete/search?q=${encodeURIComponent(q)}&hl=us&client=youtube-reduced&ds=yt&callback=${cbName}`;
-  window[cbName] = function(data) {
-    try {
-      delete window[cbName];
-      if (scriptEl.parentNode) scriptEl.parentNode.removeChild(scriptEl);
-      v7YtSuggestKeywords = [];
-      v7YtSuggestActiveIdx = -1;
-      if (data && Array.isArray(data[1]) && data[1].length) {
-        v7YtSuggestKeywords = data[1].map(item => item[0]).slice(0, 8);
-      }
-      renderV7YtSuggestDropdown();
-    } catch (_) {}
-  };
-  scriptEl.onerror = () => {
-    try { delete window[cbName]; if (scriptEl.parentNode) scriptEl.parentNode.removeChild(scriptEl); } catch (_) {}
-  };
-  document.body.appendChild(scriptEl);
+let suggestionRequest=0;
+async function fetchYtmp3LiveSuggestions(queryStr) {
+  const id=++suggestionRequest, q=String(queryStr || '').trim().slice(0,200);
+  v7YtSuggestKeywords=[]; renderV7YtSuggestDropdown();
+  if (!q || /^https?:/.test(q)) return;
+  try {
+    const url=new URL('https://suggestqueries.google.com/complete/search');
+    url.search=new URLSearchParams({client:'firefox',ds:'yt',q});
+    const data=await (await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer'})).json();
+    if(id!==suggestionRequest || !Array.isArray(data[1]))return;
+    v7YtSuggestKeywords=data[1].filter(x=>typeof x==='string').slice(0,8);
+    v7YtSuggestActiveIdx=-1;renderV7YtSuggestDropdown();
+  }catch(_){/* Suggestions are optional; typed search remains available. */}
 }
 
 function wireYtmp3ExtractedFeatures() {
@@ -11097,6 +10707,7 @@ let v9AutoLoadNativeIntoPlayer = false;
 let v9AutoPlayNativePlayer = false;
 
 function v9SetMessage(message, isError = false) {
+  if (isError && $('v9JobPanel')) $('v9JobPanel').classList.remove('hidden');
   const el = $('v9JobMessage');
   const err = $('v9JobError');
   if (el) el.textContent = message || '';
@@ -11163,11 +10774,22 @@ function v9StartConversion() {
   const mode = $('v9Mode') ? $('v9Mode').value : 'yt-mp3';
   const youtube = mode === 'yt-mp3' || mode === 'yt-mp4';
   const input = youtube ? (($('v9YtUrl') && $('v9YtUrl').value) || '').trim() : v9SelectedMediaUri;
-  if (youtube && !extractYouTubeId(input)) { v9SetMessage('Enter one valid YouTube video URL. Playlists are not supported.', true); return false; }
+  if (youtube) {
+    let hasPlaylist = false;
+    try {
+      const parsed = new URL(input);
+      hasPlaylist = [...parsed.searchParams.keys()].some(key => key.toLowerCase() === 'list')
+        || /^\/playlist(?:\/|$)/i.test(parsed.pathname);
+    } catch (_) { /* The native validator also rejects malformed links. */ }
+    if (hasPlaylist || !extractYouTubeId(input)) {
+      v9SetMessage('Enter a single video link without a playlist parameter.', true); return false;
+    }
+  }
   if (!youtube && !input) { v9SetMessage('Choose a local media file with the Android system picker first.', true); return false; }
   if (!window.AndroidBridge || typeof window.AndroidBridge.startNativeConversion !== 'function') {
     v9SetMessage('On-device conversion is available in the installed Android app.', true); return false;
   }
+  if (youtube && !window.confirm('Download only media you are authorized to save. Continue with on-device conversion?')) return false;
   if ($('btnV9Share')) $('btnV9Share').classList.add('hidden');
   if ($('btnV9LoadPlayer')) $('btnV9LoadPlayer').classList.add('hidden');
   v9NativeBusy = true;
@@ -11657,6 +11279,22 @@ function wireV8FullStackConverterFeatures() {
   }
 }
 
+  $('ytChooseTools').addEventListener('click', () => {
+    switchV7Screen('youtube');
+    if (hasNativeYouTubeConverter()) {
+      $('v7YtInput')?.focus({preventScroll:true});
+    } else {
+      $('ytWebOwnDownloads').open = true;
+      $('ytWebOwnDownloads').querySelector('summary').focus();
+    }
+  });
+  if (typeof window.AndroidBridge?.openYouTubeBrowser === 'function') {
+    $('ytToolsHint').textContent = 'Convert authorized video links or local files';
+    $('ytChooseBrowse').addEventListener('click', event => {
+      event.preventDefault();
+      window.AndroidBridge.openYouTubeBrowser();
+    });
+  }
   wireV8FullStackConverterFeatures();
   if (hasNativeYouTubeConverter()) {
     wireYtmp3ExtractedFeatures();
