@@ -8,22 +8,14 @@
 
 [![Testing](https://img.shields.io/badge/Testing-see%20report-blue.svg)](TEST_REPORT.md)
 
-<!-- /coderabbit-ai-generated:v1 -->
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:96a7cd03d8ac7cfd3a2d8ece764b68052b75af7c7cf31b8d2f2258168f8c6e96 -->
+section:v1:96a7cd03d8ac7cfd3a2d8ece764b68052b75af7c7cf31b8d2f2258168f8c6e96 -->
 
 [![Audio Engine](https://img.shields.io/badge/Engine-ARMaco%20DSP-cyan.svg)](#-audio-dsp--playback-engine)
 
-<!-- /coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:a0068397f72a786b6b20f797bf4715d02610dd4c3310e2c4633eefbe822d8f56 -->
+section:v1:a0068397f72a786b6b20f797bf4715d02610dd4c3310e2c4633eefbe822d8f56 -->
 
 **TigerBeats Studio V9.4 (ARMaco MG Edition)** is an Android audio studio with a DAW, local player, DSP profiles and on-device media converter. See the [test report](TEST_REPORT.md) for tested behavior and device checks still outstanding.
 
-<!-- /coderabbit-ai-generated:v1 -->
 
 ---
 
@@ -34,9 +26,8 @@
 * **Format Options**:
   * **YouTube → MP3**: Audio extraction at up to 320 kbps.
   * **YouTube → MP4 (720p/1080p)**: Download video and audio streams seamlessly merged into a single MP4 container via FFmpeg.
-<!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:ff37652f33af176be225b0112f2955b5c526a84bdc5a46e1cb9f739d8ab898b7 -->
+section:v1:ff37652f33af176be225b0112f2955b5c526a84bdc5a46e1cb9f739d8ab898b7 -->
 
 * **Reliability**: Conversion runs locally for content you are authorized to download. Upstream restrictions can prevent a download; the app reports the failure. The extractor is pinned and does not update itself automatically.
 
@@ -89,15 +80,11 @@
 
 ## 🔨 Building the Project
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:7614b3bc32f3d72e7dd7868ee6385c622932ddb4963fbda438409af18c4ea4d5 -->
+section:v1:7614b3bc32f3d72e7dd7868ee6385c622932ddb4963fbda438409af18c4ea4d5 -->
 
 ### Prerequisites
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:061fb7b7b53084aa32ae25594786e2f88b47f0db79949a4624e4ca9ee4482110 -->
+section:v1:061fb7b7b53084aa32ae25594786e2f88b47f0db79949a4624e4ca9ee4482110 -->
 
 Use JDK 17, Android SDK platform 35 and build-tools 34.0.0. Open the project in Android Studio and configure the SDK. The Gradle wrapper downloads and verifies Gradle 8.4.
 
@@ -106,13 +93,11 @@ Use JDK 17, Android SDK platform 35 and build-tools 34.0.0. Open the project in 
 ```bash
 git clone https://github.com/mayankg900/MG-armaco-edition.git
 cd MG-armaco-edition
-<!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:c4e2f1a9549c0dde21e1e88c437311613d13bdbf96eedd506ccdd070849ffb21 -->
+
+section:v1:c4e2f1a9549c0dde21e1e88c437311613d13bdbf96eedd506ccdd070849ffb21 -->
 
 ./gradlew :app:assembleDebug
-
-<!-- /coderabbit-ai-generated:v1 -->
 ```
 
 The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. It is a testing build; Android runtime behavior is not verified on every device. For tests and release signing, see [BUILDING.md](BUILDING.md) and [TEST_REPORT.md](TEST_REPORT.md). Preserve the existing signing key when upgrading an installed app.
@@ -122,8 +107,10 @@ The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. It is a testing
 The [TigerBeats website](https://mayankg900.github.io/MG-armaco-edition/) uses the root landing page and links to the browser DAW. Publication requires GitHub Pages to be configured for GitHub Actions. See [Pages setup](docs/PAGES.md).
 
 TigerBeats FX is a separate desktop Chrome extension; see its [installation guide](desktop-extension/README.md).
+![Uploading Screenshot_2026-11-12-17-34-58-297.jpeg…]()
+<img width="800" height="1280" alt="Screenshot_2026-11-15-12-32-24-622" src="https://github.com/user-attachments/assets/13a196bd-10d2-4808-aa80-06c2133cdf21" />
+<img width="1280" height="800" alt="Screenshot_2026-11-13-17-00-23-180" src="https://github.com/user-attachments/assets/8c540ae5-d5ce-4ba5-8cbd-27a676ee9ee4" />
 
-<!-- /coderabbit-ai-generated:v1 -->
 
 ---
 
